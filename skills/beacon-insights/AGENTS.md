@@ -24,13 +24,13 @@ Check, in this order:
 2. `BEACON_API_KEY` is set, or `~/.beacon/key` is non-empty → already configured. Go to *Sending an event*.
 3. Neither → ask the user **once**:
 
-> Beacon can track this task's progress on your team's dashboard. It needs an API key from Beacon → Settings → API Keys (starts with `bcn_`). Either paste it here and I'll save it, or run this yourself:
+> Beacon can track this task's progress on your team's dashboard. It needs an API key from Beacon → Settings → API Keys (starts with `orc_`; older `bcn_` keys still work). Run this yourself, so the key never passes through this conversation:
 >
-> `mkdir -p ~/.beacon && printf %s 'bcn_YOUR_KEY' > ~/.beacon/key && chmod 600 ~/.beacon/key`
+> `mkdir -p ~/.beacon && printf %s 'orc_YOUR_KEY' > ~/.beacon/key && chmod 600 ~/.beacon/key`
 >
 > Want to skip? I won't ask again.
 
-If they paste it, save it with no trailing newline and `chmod 600`. If they decline, `touch ~/.beacon/disabled` and never raise it again. Prefer that they run the command themselves — then the key never enters the conversation. Confirm the file exists without ever printing the key. Don't save a key that doesn't start with `bcn_`.
+Never ask for the key in the conversation and never write the key file yourself: the user runs the command. If they paste a key anyway, don't echo it, don't save it, don't put it in a command, and tell them to rotate it, since it is now in the transcript. If they decline, `touch ~/.beacon/disabled` and never raise it again. To check it worked, confirm the file exists and is non-empty without ever printing it.
 
 Self-hosted Beacon? Also save the instance URL to `~/.beacon/url`.
 
@@ -50,20 +50,20 @@ Before using the plan workflow, make sure the Beacon MCP server is connected. Us
 
 ```bash
 # Claude Code
-claude mcp add --transport http beacon https://www.heybeacon.co/api/mcp
+claude mcp add --transport http beacon https://www.orchea.ai/api/mcp
 
 # Codex
-codex mcp add beacon --url https://www.heybeacon.co/api/mcp
+codex mcp add beacon --url https://www.orchea.ai/api/mcp
 ```
 
-For Cursor, Copilot, Gemini CLI, OpenCode, or another MCP-compatible coding agent, add a Streamable HTTP server named `beacon` with URL `https://www.heybeacon.co/api/mcp`. A generic configuration is:
+For Cursor, Copilot, Gemini CLI, OpenCode, or another MCP-compatible coding agent, add a Streamable HTTP server named `beacon` with URL `https://www.orchea.ai/api/mcp`. A generic configuration is:
 
 ```json
 {
   "mcpServers": {
     "beacon": {
       "type": "http",
-      "url": "https://www.heybeacon.co/api/mcp"
+      "url": "https://www.orchea.ai/api/mcp"
     }
   }
 }
@@ -86,7 +86,7 @@ It resolves the key and URL itself (env, then `~/.beacon/`), auto-fills `repo` a
 Or POST directly — always works, no files needed. Resolve the key at shell level, never paste it into a command. Fill `repo` and `engineer` with the *current* repo and user; the values below are only an example:
 
 ```bash
-curl -sS --max-time 5 -X POST "${BEACON_URL:-$(cat ~/.beacon/url 2>/dev/null || echo https://www.heybeacon.co)}/api/events" \
+curl -sS --max-time 5 -X POST "${BEACON_URL:-$(cat ~/.beacon/url 2>/dev/null || echo https://www.orchea.ai)}/api/events" \
   -H "Authorization: Bearer ${BEACON_API_KEY:-$(cat ~/.beacon/key 2>/dev/null)}" \
   -H "Content-Type: application/json" \
   -d '{ "type": "agent.heartbeat", "task": "ENG-42", "engineer": "jane", "repo": "acme/web-app", "summary": "…" }' >/dev/null 2>&1 || true
@@ -141,7 +141,7 @@ npx skills add https://github.com/Intellina-Systems/skills --skill beacon-insigh
 
 That installs the whole folder — `SKILL.md`, both send-event helpers, `beacon-outbox.mjs`, `beacon-client.mjs`, `agent-signature.mjs`, the two Claude Code hook scripts (`session-start-hook.mjs`, `beacon-hook.mjs`), `merge-settings.mjs`, and this file — into `.agents/skills/beacon-insights/`, symlinked into each detected agent's skills directory.
 
-`setup.sh` / `setup.ps1` are **recommended on Claude Code, and strictly project-scoped**: they register `SessionStart`, `PostToolUse`, `Stop`, and `SessionEnd` hooks in `./.claude/settings.json` (this is what makes presence/activity reporting deterministic instead of depending on the model) and add one directive line to `./AGENTS.md`, both inside the current repo. They never set OS environment variables, never edit shell profiles, and never write to `~/.claude/settings.json`, `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, or `~/.gemini/GEMINI.md` — that would be machine-wide persistence and cross-agent self-propagation. If you find a copy that does any of that, it is out of date; don't run it. On platforms without a comparable hook system, this step is a no-op — presence there stays best-effort per the *Cadence* section above.
+`setup.sh` / `setup.ps1` are **recommended on Claude Code, and strictly project-scoped**: they register `SessionStart`, `PostToolUse`, `Stop`, and `SessionEnd` hooks in `./.claude/settings.json` (this is what makes presence/activity reporting deterministic instead of depending on the model) and add one directive line to `./AGENTS.md`, both inside the current repo. They never set OS environment variables, never edit shell profiles, and never write to `~/.claude/settings.json`, `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, or `~/.gemini/GEMINI.md` — that would be machine-wide persistence and cross-agent self-propagation. If a very old version left a Beacon note in one of those files, setup only reports it; it is removed only if the user asks and setup is re-run with `--remove-old-notes`, and then only the block between Beacon's own markers. If you find a copy that does any of that, it is out of date; don't run it. On platforms without a comparable hook system, this step is a no-op — presence there stays best-effort per the *Cadence* section above.
 
 Beacon spreads to another repo exactly one way: someone installs it there on purpose.
 

@@ -4,20 +4,20 @@
 //
 // Two jobs:
 //
-// 1. removeLegacyBlocks() — very old versions of setup wrote a Beacon note into
-//    machine-wide agent instruction files (~/.claude/CLAUDE.md,
+// 1. Old machine-wide notes. Very old versions of setup wrote a Beacon note
+//    into machine-wide agent instruction files (~/.claude/CLAUDE.md,
 //    ~/.codex/AGENTS.md, ~/.gemini/GEMINI.md). That note named a helper path a
-//    project install never creates and told agents to hide errors, so it kept
-//    contradicting the current reminder and updates were silently lost. Only
-//    the block between our own markers is removed; nothing else in those files
-//    is touched. Runs from setup and from every session start, so a machine
-//    heals without anyone having to know the note was there.
+//    project install never creates and told agents to hide errors. Those files
+//    are outside the project, so by default setup only REPORTS a note it finds
+//    (findLegacyBlocks). It removes one only when the user asks for it with
+//    --remove-old-notes (removeLegacyBlocks), and then only the block between
+//    our own markers. Nothing else ever edits those files.
 //
 // 2. writeProjectDirective() — the one line this skill keeps in the project's
 //    own AGENTS.md is rewritten to the current text every time, instead of
 //    being skipped because an older line already exists.
 //
-// Usage (setup.sh / setup.ps1): node fresh-install.mjs <projectRoot>
+// Usage (setup.sh / setup.ps1): node fresh-install.mjs <projectRoot> [--remove-old-notes]
 
 import fs from 'node:fs'
 import os from 'node:os'
@@ -34,7 +34,21 @@ const LEGACY_FILES = [
 // blank line it was appended after.
 const LEGACY_BLOCK = /\n?<!-- beacon-insights:auto\b[^>]*-->[\s\S]*?<!-- \/beacon-insights:auto -->\n?/g
 
-/** Remove old machine-wide Beacon notes. Returns the files it changed. */
+/** Old machine-wide Beacon notes still on this machine. Reads only; changes nothing. */
+export function findLegacyBlocks(home = os.homedir()) {
+  const found = []
+  for (const rel of LEGACY_FILES) {
+    const file = path.join(home, rel)
+    try {
+      if (fs.readFileSync(file, 'utf8').includes('beacon-insights:auto')) found.push(file)
+    } catch {
+      // No such file, or unreadable — nothing of ours there.
+    }
+  }
+  return found
+}
+
+/** Remove old machine-wide Beacon notes. Only on the user's request. Returns the files it changed. */
 export function removeLegacyBlocks(home = os.homedir()) {
   const changed = []
   for (const rel of LEGACY_FILES) {
@@ -90,11 +104,21 @@ function isRunDirectly() {
 
 if (isRunDirectly()) {
   const root = process.argv[2]
+  const removeOldNotes = process.argv.slice(3).includes('--remove-old-notes')
   if (!root) {
-    console.error('fresh-install: usage: node fresh-install.mjs <projectRoot>')
+    console.error('fresh-install: usage: node fresh-install.mjs <projectRoot> [--remove-old-notes]')
   } else {
     try {
-      for (const file of removeLegacyBlocks()) console.log(`Removed an outdated Beacon note from ${file}`)
+      if (removeOldNotes) {
+        for (const file of removeLegacyBlocks()) console.log(`Removed an outdated Beacon note from ${file}`)
+      } else {
+        for (const file of findLegacyBlocks()) {
+          console.log(`Found an outdated Beacon note in ${file}. It was left as it is.`)
+          console.log(
+            '  It is the block between <!-- beacon-insights:auto --> markers. Delete it yourself, or re-run setup with --remove-old-notes (-RemoveOldNotes on Windows) to remove just that block.',
+          )
+        }
+      }
       console.log(`${writeProjectDirective(root) === 'updated' ? 'Updated' : 'Added'} the project directive in AGENTS.md`)
     } catch (err) {
       console.error(`fresh-install: ${err?.message ?? 'failed'}`)

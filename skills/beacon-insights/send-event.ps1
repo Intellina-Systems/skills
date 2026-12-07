@@ -82,7 +82,7 @@ if (-not $baseUrl) {
   $urlFile = Join-Path $beaconDir 'url'
   if (Test-Path $urlFile) { $baseUrl = (Get-Content $urlFile -Raw).Trim() }
 }
-if (-not $baseUrl) { $baseUrl = 'https://www.heybeacon.co' }
+if (-not $baseUrl) { $baseUrl = 'https://www.orchea.ai' }
 $baseUrl = $baseUrl.TrimEnd('/')
 
 if (-not $Repo) {

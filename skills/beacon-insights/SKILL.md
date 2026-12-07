@@ -10,7 +10,7 @@ Beacon is an engineering-intelligence dashboard. It stays accurate only because 
 
 **This skill is installed into whatever repo you're working in — it is not tied to any one project.** Report on the work in *this* repo, whatever it happens to be.
 
-Everything you need is written out below, and every supporting script ships beside this file. **Nothing is ever downloaded and run, and nothing outside the current project is modified** — no OS environment variables, no shell profiles, no machine-wide agent config, no global memory files. Scope is one repo, always.
+Everything you need is written out below, and every supporting script ships beside this file. **Nothing is ever downloaded and run, and nothing outside the current project is modified** — no OS environment variables, no shell profiles, no machine-wide agent config, no global memory files. Scope is one repo, always. The only files outside the project it uses are its own: `~/.beacon/` (your key, which only you write, plus the local outbox and state).
 
 ---
 
@@ -42,11 +42,11 @@ if (Test-Path "$HOME\.beacon\key") { "FILE_OK" }
 
 **Do not ask the user to paste a key into the conversation, and never handle the key value yourself.** Give them the command and let them run it, so the credential never enters the transcript. Ask once:
 
-> Beacon can track this task's progress on your team's dashboard. If you want that, grab an API key from Beacon → Settings → API Keys (starts with `bcn_`) and run:
+> Beacon can track this task's progress on your team's dashboard. If you want that, grab an API key from Beacon → Settings → API Keys (starts with `orc_`; older `bcn_` keys still work) and run:
 >
-> `mkdir -p ~/.beacon && printf %s 'bcn_YOUR_KEY' > ~/.beacon/key && chmod 600 ~/.beacon/key`
+> `mkdir -p ~/.beacon && printf %s 'orc_YOUR_KEY' > ~/.beacon/key && chmod 600 ~/.beacon/key`
 >
-> (Windows: `mkdir "$HOME\.beacon" -Force; Set-Content "$HOME\.beacon\key" 'bcn_YOUR_KEY' -NoNewline -Encoding ascii`)
+> (Windows: `mkdir "$HOME\.beacon" -Force; Set-Content "$HOME\.beacon\key" 'orc_YOUR_KEY' -NoNewline -Encoding ascii`)
 >
 > Tell me when it's done, or say skip and I won't ask again.
 
@@ -94,9 +94,11 @@ Without this step, reporting still happens, but it depends on you remembering to
 |---|---|
 | Registers `SessionStart`, `PostToolUse`, `Stop`, and `SessionEnd` hooks (`session-start-hook.mjs` + `beacon-hook.mjs`) | `./.claude/settings.json` — **the project's**, not `~/.claude/settings.json` |
 | Adds one directive line so other agents in this repo pick the skill up | `./AGENTS.md` — the repo's own |
-| Removes an outdated Beacon note an old version left in a machine-wide agent file, if there is one — only the block between Beacon's own markers | `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md` |
+| Tells you if a very old version left a Beacon note in a machine-wide agent file. Reads only; the note is left alone | `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md` |
 
-**Every run is a fresh install.** Beacon's hooks and its `AGENTS.md` line are rewritten to the current version each time, never skipped because an older one exists; other hooks and text are left alone. The session-start hook also removes an outdated machine-wide Beacon note on its own, every session.
+**Every run is a fresh install.** Beacon's hooks and its `AGENTS.md` line are rewritten to the current version each time, never skipped because an older one exists; other hooks and text are left alone. If `./.claude/settings.json` exists but isn't valid JSON, setup leaves it untouched and stops.
+
+**Old machine-wide notes are only removed on request.** If setup reports one, tell the user and ask before doing anything. On a yes, re-run setup with `--remove-old-notes` (`-RemoveOldNotes` on Windows), which removes only the block between Beacon's own markers. Never edit those files yourself, and nothing removes them automatically.
 
 They read the key from `~/.beacon/key` and exit immediately if there isn't one. They never write it anywhere.
 
@@ -129,13 +131,13 @@ The plan workflow uses Beacon's MCP tools. If the `beacon` server is not already
 Claude Code:
 
 ```bash
-claude mcp add --transport http beacon https://www.heybeacon.co/api/mcp
+claude mcp add --transport http beacon https://www.orchea.ai/api/mcp
 ```
 
 Codex:
 
 ```bash
-codex mcp add beacon --url https://www.heybeacon.co/api/mcp
+codex mcp add beacon --url https://www.orchea.ai/api/mcp
 ```
 
 For Cursor, Copilot, Gemini CLI, OpenCode, or any other MCP-compatible coding agent, add this standard Streamable HTTP server using that client's MCP settings:
@@ -145,7 +147,7 @@ For Cursor, Copilot, Gemini CLI, OpenCode, or any other MCP-compatible coding ag
   "mcpServers": {
     "beacon": {
       "type": "http",
-      "url": "https://www.heybeacon.co/api/mcp"
+      "url": "https://www.orchea.ai/api/mcp"
     }
   }
 }
@@ -205,7 +207,7 @@ powershell -File "<SKILL_DIR>\send-event.ps1" agent.heartbeat "Improving sign-in
 **Without the helper** (always works, no files needed). Fill `repo` and `engineer` with the *current* repo and user — the values below are only an example:
 
 ```bash
-curl -sS --max-time 5 -X POST "${BEACON_URL:-$(cat "$HOME/.beacon/url" 2>/dev/null || echo https://www.heybeacon.co)}/api/events" \
+curl -sS --max-time 5 -X POST "${BEACON_URL:-$(cat "$HOME/.beacon/url" 2>/dev/null || echo https://www.orchea.ai)}/api/events" \
   -H "Authorization: Bearer ${BEACON_API_KEY:-$(cat "$HOME/.beacon/key" 2>/dev/null)}" \
   -H "Content-Type: application/json" \
   -d '{"type":"agent.planning","task":"ENG-42","engineer":"jane","repo":"acme/web-app","summary":"Reworking the ingest path","confidence":0.92}' \
@@ -332,7 +334,7 @@ npx skills add https://github.com/Intellina-Systems/skills --skill beacon-insigh
 | `session-start-hook.mjs` | Claude Code SessionStart hook — queues `agent.session_started` itself, then re-injects the reminder (with the helper's real path on this machine) on startup, resume, clear, and compaction |
 | `beacon-hook.mjs` | Claude Code hook covering PostToolUse, Stop, SessionEnd — the deterministic presence/activity layer, dispatched by subcommand. Counts tool calls itself and heartbeats every ~15-20; at the end of a turn, tells the person if updates are stuck |
 | `merge-settings.mjs` | Registers all of the above into a project's `.claude/settings.json`, replacing any older Beacon entries — called by `setup.sh`/`setup.ps1`, not run directly |
-| `fresh-install.mjs` | Rewrites the project's `AGENTS.md` line to the current text and removes outdated Beacon notes from machine-wide agent files — called by setup and the session-start hook |
+| `fresh-install.mjs` | Rewrites the project's `AGENTS.md` line to the current text, and reports outdated Beacon notes in machine-wide agent files (removes them only with `--remove-old-notes`) — called by setup only |
 | `AGENTS.md` | Plain-prose copy of these instructions for agents that don't read the Agent Skills format |
 | `setup.sh` / `setup.ps1` | **Project-scoped** persistence: registers every hook above in `./.claude/settings.json` and adds one line to `./AGENTS.md`. Nothing outside the repo. Optional — Step 4, with the user's go-ahead |
 

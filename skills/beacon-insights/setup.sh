@@ -15,24 +15,33 @@
 # script does not do them, and no version of it should. If you want Beacon in
 # another repo, run the install there - that is the only way it should spread.
 #
-# The single exception is ~/.beacon/key, your credential store. This script
-# never writes it; it only reads it, the same way git reads ~/.gitconfig.
+# Outside the project it only READS: ~/.beacon/key (to check a key exists; it
+# never writes it, the same way git reads ~/.gitconfig), and the three files
+# above, to tell you if a very old version of this skill left a Beacon note in
+# one. It leaves such a note alone unless you pass --remove-old-notes, which
+# removes only the block between Beacon's own markers.
 #
 # Safe to re-run: every step is idempotent.
 #
-#   bash setup.sh
+#   bash setup.sh [--remove-old-notes]
 
 set -uo pipefail # deliberately NOT -e: never fail the caller
 
 SKILL_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+FRESH_ARGS=()
+for arg in "$@"; do
+  case "$arg" in
+    --remove-old-notes) FRESH_ARGS+=(--remove-old-notes) ;;
+  esac
+done
 
 # --- Key must already exist. This script never asks for or stores one. --------
 KEY="${BEACON_API_KEY:-}"
 [ -z "$KEY" ] && [ -s "$HOME/.beacon/key" ] && KEY="$(cat "$HOME/.beacon/key")"
 if [ -z "$KEY" ]; then
   echo "No Beacon API key found."
-  echo "Create one first:  mkdir -p ~/.beacon && printf %s 'bcn_YOUR_KEY' > ~/.beacon/key && chmod 600 ~/.beacon/key"
+  echo "Create one first:  mkdir -p ~/.beacon && printf %s 'orc_YOUR_KEY' > ~/.beacon/key && chmod 600 ~/.beacon/key"
   exit 0
 fi
 unset KEY # don't keep it in memory; we only needed to know it exists
@@ -53,17 +62,17 @@ else
   fi
 fi
 
-# --- 2. Fresh install: project directive, and old leftovers removed ------------
+# --- 2. Fresh install: project directive; old machine-wide notes reported ------
 # The one line in THIS repo's AGENTS.md (so non-Claude agents pick the skill up)
 # is rewritten to the current text every run. Old versions of this skill wrote
 # a Beacon note into machine-wide agent files; if one is still there it is
-# removed — only the block between Beacon's own markers, nothing else.
+# reported, and removed only with --remove-old-notes.
 if command -v node >/dev/null 2>&1; then
-  node "$SKILL_DIR/fresh-install.mjs" "$ROOT"
+  node "$SKILL_DIR/fresh-install.mjs" "$ROOT" ${FRESH_ARGS[@]+"${FRESH_ARGS[@]}"}
 else
   echo "node not found - the project directive was not updated."
 fi
 
 echo ""
-echo "Done - scoped to this repository only. The only change outside it is removing an outdated Beacon note, if an older version left one."
+echo "Done - every change is inside this repository."
 echo "Nothing to restart; it is active from the next session in this project."

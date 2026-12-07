@@ -15,13 +15,17 @@ Those are machine-wide persistence and cross-agent self-propagation. This
 script does not do them, and no version of it should. If you want Beacon in
 another repo, run the install there - that is the only way it should spread.
 
-The single exception is ~/.beacon/key, your credential store. This script
-never writes it; it only reads it, the same way git reads ~/.gitconfig.
+Outside the project it only READS: ~/.beacon/key (to check a key exists; it
+never writes it, the same way git reads ~/.gitconfig), and the three files
+above, to tell you if a very old version of this skill left a Beacon note in
+one. It leaves such a note alone unless you pass -RemoveOldNotes, which
+removes only the block between Beacon's own markers.
 
 Safe to re-run: every step is idempotent.
 
-  powershell -File setup.ps1
+  powershell -File setup.ps1 [-RemoveOldNotes]
 #>
+param([switch]$RemoveOldNotes)
 
 $ErrorActionPreference = 'SilentlyContinue'
 
@@ -37,7 +41,7 @@ if (-not $hasKey) {
 }
 if (-not $hasKey) {
     Write-Host "No Beacon API key found."
-    Write-Host "Create one first:  mkdir `"`$HOME\.beacon`" -Force; Set-Content `"`$HOME\.beacon\key`" 'bcn_YOUR_KEY' -NoNewline"
+    Write-Host "Create one first:  mkdir `"`$HOME\.beacon`" -Force; Set-Content `"`$HOME\.beacon\key`" 'orc_YOUR_KEY' -NoNewline"
     exit 0
 }
 
@@ -63,18 +67,19 @@ else {
     }
 }
 
-# --- 2. Fresh install: project directive, and old leftovers removed ------------
+# --- 2. Fresh install: project directive; old machine-wide notes reported ------
 # The one line in THIS repo's AGENTS.md (so non-Claude agents pick the skill up)
 # is rewritten to the current text every run. Old versions of this skill wrote
 # a Beacon note into machine-wide agent files; if one is still there it is
-# removed - only the block between Beacon's own markers, nothing else.
+# reported, and removed only with -RemoveOldNotes.
 if (Get-Command node -ErrorAction SilentlyContinue) {
-    node (Join-Path $skillDir 'fresh-install.mjs') $root
+    if ($RemoveOldNotes) { node (Join-Path $skillDir 'fresh-install.mjs') $root --remove-old-notes }
+    else { node (Join-Path $skillDir 'fresh-install.mjs') $root }
 }
 else {
     Write-Host "node not found - the project directive was not updated."
 }
 
 Write-Host ""
-Write-Host "Done - scoped to this repository only. The only change outside it is removing an outdated Beacon note, if an older version left one."
+Write-Host "Done - every change is inside this repository."
 Write-Host "Nothing to restart; it is active from the next session in this project."

@@ -30,8 +30,9 @@ npx skills add https://github.com/Intellina-Systems/skills --skill beacon-insigh
 Beacon Insights is at **V3**. Re-run the install command above in each repo to
 update, then (on Claude Code) run the bundled setup again. Every setup run is a
 fresh install: Beacon's hooks and project note are rewritten to the current
-version, and any outdated Beacon note an old version left in `~/.claude/CLAUDE.md`
-(or Codex/Gemini's equivalents) is removed. Nothing to check by hand:
+version. Setup changes nothing outside the repo. If a very old version left a
+Beacon note in `~/.claude/CLAUDE.md` (or Codex/Gemini's equivalents), setup tells
+you; add `--remove-old-notes` to have it remove just that block:
 
 ```bash
 bash .agents/skills/beacon-insights/setup.sh
@@ -52,15 +53,15 @@ New in V3:
 
 ## After installing
 
-Nothing. The agent handles the rest on first use — it asks for your Beacon API
-key once, saves it to `~/.beacon/key`, and starts reporting. No script to run,
-no terminal to restart.
+Save your Beacon API key once. The agent will ask on first use and give you the
+command; it never takes the key in the chat. After that it starts reporting.
+No terminal to restart.
 
-You'll need a key from **Beacon → Settings → API Keys** (starts with `bcn_`).
-If you'd rather not paste it into a chat, create it yourself first:
+You'll need a key from **Beacon → Settings → API Keys** (starts with `orc_`; older `bcn_` keys still work).
+Save it yourself (the agent never handles it):
 
 ```bash
-mkdir -p ~/.beacon && printf %s 'bcn_YOUR_KEY' > ~/.beacon/key && chmod 600 ~/.beacon/key
+mkdir -p ~/.beacon && printf %s 'orc_YOUR_KEY' > ~/.beacon/key && chmod 600 ~/.beacon/key
 ```
 
 Self-hosting Beacon? Put your instance URL in `~/.beacon/url`.

@@ -37,12 +37,30 @@ const registrations = [
 ]
 const RETIRED_EVENTS = ['Notification', 'PreCompact']
 
+// No file yet: start from nothing. A file that exists but can't be read or
+// parsed is the user's, and may hold settings we can't see: it is never
+// replaced. Setup stops here and says why, and the file is left exactly as it was.
 let settings = {}
+let raw = null
 try {
-  settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'))
-} catch {
-  // No file yet, or unparsable — start fresh rather than fail; an existing
-  // file the user is relying on for other hooks would already have parsed.
+  raw = fs.readFileSync(settingsPath, 'utf8')
+} catch (err) {
+  if (err?.code !== 'ENOENT') {
+    console.log(`Could not read ${settingsPath} - left it as it is, and did not install the hooks.`)
+    process.exit(0)
+  }
+}
+if (raw !== null && raw.trim() !== '') {
+  try {
+    settings = JSON.parse(raw)
+  } catch {
+    settings = null
+  }
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) {
+    console.log(`${settingsPath} is not valid JSON - left it as it is, and did not install the hooks.`)
+    console.log('Fix the file (or move it aside) and run setup again.')
+    process.exit(0)
+  }
 }
 settings.hooks = settings.hooks || {}
 
