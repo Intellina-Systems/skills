@@ -496,9 +496,17 @@ if (process.platform === 'win32') {
     '<!-- /beacon-insights:project -->\n'
   fs.writeFileSync(path.join(projectRoot, 'AGENTS.md'), oldDirective)
 
-  const r1 = run(process.execPath, [FRESH_JS, projectRoot], { home })
+  // By default nothing outside the project is changed: the old note is only reported.
+  const claudeBefore = fs.readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8')
+  const r0 = run(process.execPath, [FRESH_JS, projectRoot], { home })
+  check('by default setup leaves ~/.claude/CLAUDE.md exactly as it was', fs.readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8') === claudeBefore)
+  check('…and ~/.codex/AGENTS.md too', fs.readFileSync(path.join(home, '.codex', 'AGENTS.md'), 'utf8') === LEGACY)
+  check('…but says it found an old note and how to remove it', /Found an outdated Beacon note/.test(r0.stdout) && /--remove-old-notes/.test(r0.stdout), r0.stdout)
+
+  // Only when asked does it remove the note, and only our block.
+  const r1 = run(process.execPath, [FRESH_JS, projectRoot, '--remove-old-notes'], { home })
   const claude = fs.readFileSync(path.join(home, '.claude', 'CLAUDE.md'), 'utf8')
-  check('setup removes an old Beacon note from ~/.claude/CLAUDE.md', !claude.includes('beacon-insights'), claude)
+  check('with --remove-old-notes, the old Beacon note is removed from ~/.claude/CLAUDE.md', !claude.includes('beacon-insights'), claude)
   check("…and keeps the user's own text exactly", claude.trim() === userText.trim(), claude)
   check('a file that held only the old note is removed', !fs.existsSync(path.join(home, '.codex', 'AGENTS.md')))
   check('setup says what it cleaned', /Removed an outdated Beacon note/.test(r1.stdout), r1.stdout)
@@ -530,16 +538,36 @@ if (process.platform === 'win32') {
   check('…and ours is there exactly once after two runs', commands('PostToolUse').filter((c) => c.includes('beacon-insights')).length === 1, commands('PostToolUse'))
   check('retired hooks are removed', !hooks.Notification)
 
-  // The session-start hook heals a machine on its own.
+  // A settings file that isn't valid JSON is the user's: never replaced.
+  const brokenPath = path.join(projectRoot, '.claude', 'broken.json')
+  const brokenText = '{ "permissions": { "allow": ["Bash(ls)"] }, // a comment\n'
+  fs.writeFileSync(brokenPath, brokenText)
+  const rb = run(process.execPath, [path.join(SKILL, 'merge-settings.mjs'), brokenPath, '.agents/skills/beacon-insights'], { home })
+  check('an unparsable .claude/settings.json is left exactly as it was', fs.readFileSync(brokenPath, 'utf8') === brokenText)
+  check('…and setup says so', /not valid JSON/.test(rb.stdout), rb.stdout)
+
+  // The session-start hook never edits files outside the project.
   const home2 = freshHome()
   fs.mkdirSync(path.join(home2, '.claude'), { recursive: true })
-  fs.writeFileSync(path.join(home2, '.claude', 'CLAUDE.md'), `${userText}\n${LEGACY}`)
+  const noted = `${userText}\n${LEGACY}`
+  fs.writeFileSync(path.join(home2, '.claude', 'CLAUDE.md'), noted)
   run(process.execPath, [path.join(SKILL, 'session-start-hook.mjs')], {
     home: home2,
     input: JSON.stringify({ session_id: 'sess-heal', cwd: SKILL, source: 'startup' }),
   })
-  const healed = fs.readFileSync(path.join(home2, '.claude', 'CLAUDE.md'), 'utf8')
-  check('every session start removes an old Beacon note by itself', !healed.includes('beacon-insights') && healed.trim() === userText.trim(), healed)
+  const untouched = fs.readFileSync(path.join(home2, '.claude', 'CLAUDE.md'), 'utf8')
+  check('a session start leaves ~/.claude/CLAUDE.md alone', untouched === noted, untouched)
+}
+
+// ----------------------------------- 17. the default address is Orchea
+{
+  const home = freshHome()
+  const r = run(
+    process.execPath,
+    ['--input-type=module', '-e', "import { resolveUrl } from './beacon-client.mjs'; console.log(resolveUrl())"],
+    { home, extraEnv: { BEACON_URL: '' } },
+  )
+  check('with no BEACON_URL or ~/.beacon/url, events go to https://www.orchea.ai', r.stdout.trim() === 'https://www.orchea.ai', r.stdout + r.stderr)
 }
 
 server.close()

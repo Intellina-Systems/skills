@@ -17,7 +17,7 @@ import { execFileSync } from 'node:child_process'
 export const BEACON_DIR = path.join(os.homedir(), '.beacon')
 const STATE_DIR = path.join(BEACON_DIR, 'state')
 const ERROR_LOG = path.join(BEACON_DIR, 'errors.log')
-const DEFAULT_URL = 'https://www.heybeacon.co'
+const DEFAULT_URL = 'https://www.orchea.ai'
 
 export function isDisabled() {
   return fs.existsSync(path.join(BEACON_DIR, 'disabled'))
