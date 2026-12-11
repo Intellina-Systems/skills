@@ -110,6 +110,31 @@ export function writeSessionState(sessionId, state) {
   }
 }
 
+// What the session is working on, in the AI's own words: the summary of its
+// latest agent.planning / agent.completed / agent.blocked report. Written by
+// the outbox when such a report is queued (whichever helper sent it), read by
+// the hook so its automatic updates say what the work is instead of "Making
+// progress on the task". Plain text, one line, capped; never file contents.
+function workNotePath(sessionId) {
+  return path.join(STATE_DIR, `${sessionId}.work`)
+}
+
+export function readWorkNote(sessionId) {
+  if (!sessionId) return ''
+  return readTrimmed(workNotePath(sessionId)).slice(0, 300)
+}
+
+export function writeWorkNote(sessionId, text) {
+  const line = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 300)
+  if (!sessionId || !line) return
+  try {
+    fs.mkdirSync(STATE_DIR, { recursive: true })
+    fs.writeFileSync(workNotePath(sessionId), line)
+  } catch {
+    // Best-effort, like the rest of the session state.
+  }
+}
+
 // Called opportunistically from session-start — state files are small but
 // there's no other natural cleanup point across many short-lived sessions.
 export function pruneOldState(maxAgeMs = 7 * 24 * 60 * 60 * 1000) {

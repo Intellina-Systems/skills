@@ -173,7 +173,7 @@ else
     echo "send-event: no event type given, nothing sent (try: send-event.sh agent.heartbeat \"summary\")" >&2
     exit 0
   }
-  BODY="{\"type\":\"$(json_escape "$TYPE")\",\"skillVersion\":\"3\""
+  BODY="{\"type\":\"$(json_escape "$TYPE")\",\"skillVersion\":\"4\""
   [ -n "$TASK" ] && BODY="$BODY,\"task\":\"$(json_escape "$TASK")\""
   [ -n "$PLAN_TASK" ] && BODY="$BODY,\"planTaskId\":\"$(json_escape "$PLAN_TASK")\""
   [ -n "$ENGINEER" ] && BODY="$BODY,\"engineer\":\"$(json_escape "$ENGINEER")\""
