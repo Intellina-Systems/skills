@@ -49,7 +49,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { BEACON_DIR, isDisabled, logFailure, resolveKey, resolveUrl } from './beacon-client.mjs'
+import { BEACON_DIR, isDisabled, logFailure, resolveKey, resolveUrl, writeWorkNote } from './beacon-client.mjs'
 
 export const OUTBOX_DIR = path.join(BEACON_DIR, 'outbox')
 export const FAILED_DIR = path.join(OUTBOX_DIR, 'failed')
@@ -110,6 +110,9 @@ function normalize(event) {
  * safely on disk. Synchronous on purpose: it is a small file write, and a hook
  * that has queued its event can exit knowing nothing will be lost.
  */
+/** The AI's own reports, whose summary says what the session is working on. */
+const DESCRIBES_WORK = new Set(['agent.planning', 'agent.completed', 'agent.blocked'])
+
 export function enqueue(input) {
   if (isDisabled()) return false
   try {
@@ -128,6 +131,9 @@ export function enqueue(input) {
         event: normalize(event),
       }
       writeAtomic(path.join(OUTBOX_DIR, `${id}.json`), JSON.stringify(entry))
+      if (DESCRIBES_WORK.has(event.type) && event.instrumentation !== 'hook' && event.sessionId && event.summary) {
+        writeWorkNote(event.sessionId, event.summary)
+      }
     }
     return true
   } catch (err) {

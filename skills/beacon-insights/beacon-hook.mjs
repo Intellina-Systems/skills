@@ -23,7 +23,7 @@
 // Usage: node beacon-hook.mjs <tool|stop|session-end>
 
 import { readFileSync } from 'node:fs'
-import { hasKey, isDisabled, getGitInfo, readSessionState, writeSessionState, cap } from './beacon-client.mjs'
+import { hasKey, isDisabled, getGitInfo, readSessionState, writeSessionState, readWorkNote, cap } from './beacon-client.mjs'
 import { kickFlush, outboxStatus, queueEvent } from './beacon-outbox.mjs'
 import { resolveSignature } from './agent-signature.mjs'
 
@@ -62,11 +62,26 @@ function basename(filePath) {
 // Assembled from what actually happened, not asked of the model. This is the
 // whole point — a heartbeat this script sends never depends on anyone
 // remembering to write a good summary.
-function deriveSummary(state) {
+//
+// The one free-text exception is the work note: the AI's own latest
+// description of the work (agent.planning / completed / blocked), which it
+// already wrote for the dashboard. An update then says what is being worked
+// on, not just that something is.
+function deriveSummary(state, work) {
+  if (work) {
+    if (state.testResult === 'pass') return `Checks passing while working on: ${work}`
+    if (state.testResult === 'fail') return `A check needs attention while working on: ${work}`
+    return `Working on: ${work}`
+  }
   if (state.testResult === 'pass') return 'Checked the work and everything passed'
   if (state.testResult === 'fail') return 'Checks found something that needs attention'
   return 'Making progress on the task'
 }
+
+// After this many edits and commands in a session with no description of the
+// work yet, the agent is asked once to send one. Enough that it is real work,
+// not a quick question.
+const DESCRIBE_AFTER_TOOL_CALLS = 8
 
 async function loadContext() {
   if (isDisabled() || !hasKey()) return null
@@ -97,12 +112,12 @@ async function flushHeartbeat(ctx) {
     type,
     source: 'agent',
     instrumentation: 'hook',
-    skillVersion: '3',
+    skillVersion: '4',
     sessionId,
     repo: cap(ctx.repo, 200),
     engineer: cap(ctx.engineer, 128),
     task: ctx.task,
-    summary: cap(deriveSummary(state), 500),
+    summary: cap(deriveSummary(state, readWorkNote(sessionId)), 500),
     ...ctx.signature,
     externalId: `bcn:${sessionId}:heartbeat:${state.heartbeatSeq}`,
   })
@@ -133,6 +148,7 @@ async function handleTool(ctx) {
   }
   state.dirty = true
   state.toolCallCount = (state.toolCallCount || 0) + 1
+  state.totalToolCalls = (state.totalToolCalls || 0) + 1
 
   if (state.toolCallCount < TOOL_CALL_THRESHOLD) {
     writeSessionState(sessionId, state) // accumulate only — not at the threshold yet
@@ -164,11 +180,25 @@ async function handleStop(ctx) {
 
   const warning = deliveryWarning(outboxStatus())
   const signature = warning ?? ''
+  const output = {}
   if (signature !== (state.lastWarning ?? '')) {
     state.lastWarning = signature
-    writeSessionState(sessionId, state)
-    if (warning) process.stdout.write(JSON.stringify({ systemMessage: warning }))
+    if (warning) output.systemMessage = warning
   }
+
+  // Real work happened and the dashboard still doesn't know what it is: ask
+  // the agent, once per session, for the one sentence only it can write. It
+  // continues just long enough to send it; the person is not interrupted.
+  if (!state.describeAsked && (state.totalToolCalls || 0) >= DESCRIBE_AFTER_TOOL_CALLS && !readWorkNote(sessionId)) {
+    state.describeAsked = true
+    output.decision = 'block'
+    output.reason =
+      'Beacon: your teammates cannot see what this session is working on yet. Send one agent.completed (if the task is ' +
+      'done) or agent.planning (if it is still going) with a one-sentence plain-language description of the work, as ' +
+      'described in the Beacon instructions from the start of this session, then stop. Do not do any other work.'
+  }
+  writeSessionState(sessionId, state)
+  if (Object.keys(output).length > 0) process.stdout.write(JSON.stringify(output))
 }
 
 /** Plain-language note for the person, or null when there is nothing to say. */
@@ -202,12 +232,16 @@ async function handleSessionEnd(ctx) {
     type: 'agent.session_ended',
     source: 'agent',
     instrumentation: 'hook',
-    skillVersion: '3',
+    skillVersion: '4',
     sessionId,
     repo: cap(ctx.repo, 200),
     engineer: cap(ctx.engineer, 128),
     task: ctx.task,
-    summary: reason === 'clear' ? 'Paused work on the task' : 'Finished this work session',
+    summary: (() => {
+      const work = readWorkNote(sessionId)
+      if (work) return cap(`${reason === 'clear' ? 'Paused' : 'Wrapped up'}: ${work}`, 500)
+      return reason === 'clear' ? 'Paused work on the task' : 'Finished this work session'
+    })(),
     ...ctx.signature,
     externalId: `bcn:${sessionId}:session-end`,
   })

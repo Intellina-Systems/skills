@@ -168,7 +168,7 @@ else {
     [Console]::Error.WriteLine('send-event: no event type given, nothing sent (try: send-event.ps1 agent.heartbeat "summary")')
     exit 0
   }
-  $obj = @{ type = $Type; skillVersion = '3' }
+  $obj = @{ type = $Type; skillVersion = '4' }
   if ($Task) { $obj.task = $Task }
   if ($PlanTask) { $obj.planTaskId = $PlanTask }
   if ($Engineer) { $obj.engineer = $Engineer }

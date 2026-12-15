@@ -68,7 +68,7 @@ async function main() {
       task,
       sessionId,
       instrumentation: 'hook',
-      skillVersion: '3',
+      skillVersion: '4',
       summary: trigger === 'resume' ? 'Resumed work on the task' : 'Started working on the task',
       // On a cold `startup` the transcript has no assistant turn yet, so
       // `model` is usually absent here and arrives with the first heartbeat
@@ -93,11 +93,14 @@ async function main() {
     : '  the Beacon MCP send_event tool (the helper scripts are missing from this install)\n'
 
   const additionalContext =
-    'Beacon insights (V3) is active for this project. Presence and activity are reported automatically by hooks — you do not need to run anything for the dashboard to show this session is live. ' +
+    'Beacon insights (V4) is active for this project. Presence and activity are reported automatically by hooks — you do not need to run anything for the dashboard to show this session is live. ' +
     'Start by calling the Beacon MCP get_plan_context tool. If there is no plan today, ask the user what they want to get done, turn their answer into a concise checklist, and add it with add_plan_tasks. Keep the returned plan task id with related progress events; offline tasks need no progress. ' +
-    'What hooks cannot see is *why* — two moments still need you to say something, each time it genuinely happens, with no fixed cadence to track:\n' +
-    '  - agent.planning, once you have formed a plan\n' +
-    '  - agent.completed, once the task is verified done\n' +
+    'What hooks cannot see is what the work actually is. Your teammates read these lines on the dashboard, so two moments need you to say it, each time it genuinely happens:\n' +
+    '  - agent.planning, as soon as you understand the task: one sentence on what you are doing and why it matters\n' +
+    '  - agent.completed, once the task is verified done: one sentence on what changed for the people using it\n' +
+    'Your latest description is also what the automatic updates show while you work, so send agent.planning early in every task. ' +
+    'Good: "Fixing the assessment results screen so correct answers stop showing as wrong". ' +
+    'Bad: "Started working on the task", "Making progress", "Checked the work and everything passed". ' +
     'Send these with this exact command (the path is where the helper is installed on this machine) — not with the Beacon MCP send_event tool, which loses the update if the connection drops and cannot report this skill\'s version; use the Beacon MCP connection for the plan only:\n' +
     howToSend +
     'The helper queues the update and returns immediately; a background process delivers it and retries if the network fails, so it never slows the work. ' +

@@ -190,7 +190,7 @@ bash "<SKILL_DIR>/send-event.sh" --type agent.heartbeat --task ENG-42 \
 powershell -File "<SKILL_DIR>\send-event.ps1" -Type agent.heartbeat -Task ENG-42 -PlanTask PLAN_TASK_ID -Summary "Improving sign-in reliability"
 ```
 
-Helper flags: `--type` (required), `--task`, `--plan-task`, `--summary`, `--reason`, `--confidence`, `--engineer`, `--repo`, `--model`, `--harness`, `--json`. Omit `--repo`/`--engineer` and it fills them from git; omit `--model`/`--harness` and it detects them (see section 3). V3 helpers add `skillVersion: "3"` metadata automatically, plus a stable `externalId` and the real `occurredAt` so retries are safe.
+Helper flags: `--type` (required), `--task`, `--plan-task`, `--summary`, `--reason`, `--confidence`, `--engineer`, `--repo`, `--model`, `--harness`, `--json`. Omit `--repo`/`--engineer` and it fills them from git; omit `--model`/`--harness` and it detects them (see section 3). V4 helpers add `skillVersion: "4"` metadata automatically, plus a stable `externalId` and the real `occurredAt` so retries are safe.
 
 The short positional form works too, and means the same thing — type first, then summary:
 
@@ -239,7 +239,7 @@ Batch up to 100 events in one request with `{"events":[{...},{...}]}` (helper: `
 | `occurredAt` | no | ISO timestamp, defaults to now |
 | `externalId` | no | Stable id for deduplication — same source + `externalId` is ingested once |
 | `planTaskId` | no | Daily-plan task id returned by Beacon MCP. Include it on progress for an unlinked code task |
-| `skillVersion` | no | Skill metadata. V3 helpers and hooks set `"3"` (V2 set `"2"`; a missing value means V1). Do not add it to human-facing summaries |
+| `skillVersion` | no | Skill metadata. V4 helpers and hooks set `"4"` (V3 set `"3"`, V2 `"2"`; a missing value means V1). Do not add it to human-facing summaries |
 | `payload` | no | Arbitrary JSON object for extra structured detail |
 | `model` | no | The model doing the work, as the provider's own id, e.g. `"claude-opus-5"`. **Auto-detected — don't set it by hand** |
 | `harness` | no | The tool it's running inside, e.g. `"claude-code"`, `"cursor"`, `"codex"`. Auto-detected |
@@ -284,9 +284,26 @@ Earlier versions of this skill asked you to send a heartbeat roughly every 15-20
 
 That's it — two triggers, each recognizable in the moment, no counting. If something genuinely noteworthy happens that neither covers, `agent.heartbeat` with a one-line summary is fine, but it's an exception, not a cadence.
 
+### What the summary must say (V4)
+
+Teammates read these lines on Pulse to know what each person is working on. Your summary is the only place the actual work is described — and from V4 it is also what the automatic updates show while you work ("Working on: …"), so send `agent.planning` early in **every** task.
+
+- Say **what** is being done and **for whom or why**, in one sentence a non-technical teammate understands.
+- `agent.planning`: the work about to happen. `agent.completed`: what changed for the people using it.
+- Never generic, never mechanical, never file names.
+
+| Good | Bad |
+|---|---|
+| Fixing the assessment results screen so correct answers stop showing as wrong | Started working on the task |
+| Moved image generation to the AI gateway, so all picture models now bill in one place | Making progress |
+| Added a Read more button so long task descriptions can be read in full | Checked the work and everything passed |
+| Finding why GitHub sync rejected the organization's login | edited 3 files (sync.ts, route.ts, auth.ts) |
+
+If a session does real work (8+ edits or commands) without a description, the hook asks you once, at the end of a turn, to send one. Send it and stop; that is all it asks.
+
 ---
 
-## How delivery works (V3)
+## How delivery works (V3+)
 
 Nothing you send waits on the network, and nothing is lost when the network fails.
 
