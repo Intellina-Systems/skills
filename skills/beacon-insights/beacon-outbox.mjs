@@ -49,7 +49,15 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { BEACON_DIR, isDisabled, logFailure, resolveKey, resolveUrl, writeWorkNote } from './beacon-client.mjs'
+import {
+  BEACON_DIR,
+  isDisabled,
+  logFailure,
+  normalizeTimestamp,
+  resolveKey,
+  resolveUrl,
+  writeWorkNote,
+} from './beacon-client.mjs'
 
 export const OUTBOX_DIR = path.join(BEACON_DIR, 'outbox')
 export const FAILED_DIR = path.join(OUTBOX_DIR, 'failed')
@@ -101,7 +109,7 @@ function writeAtomic(file, data) {
 function normalize(event) {
   const out = { ...event }
   if (!out.externalId) out.externalId = `bcn:q:${randomUUID()}`
-  if (!out.occurredAt) out.occurredAt = new Date().toISOString()
+  out.occurredAt = out.occurredAt ? normalizeTimestamp(out.occurredAt) : new Date().toISOString()
   return out
 }
 
@@ -362,8 +370,46 @@ async function post(events, key, url) {
   }
 }
 
+// 404 means the address is wrong (a retired domain, a moved deployment), not
+// that the update is: keep it and retry, so it goes through once the address
+// is fixed instead of being set aside for good.
 function isRetryable(status) {
-  return status === 0 || status === 408 || status === 429 || status >= 500
+  return status === 0 || status === 404 || status === 408 || status === 429 || status >= 500
+}
+
+/**
+ * Put back in the queue the updates that were set aside only because of a
+ * mistake on our side: sent to a retired address (HTTP 404), or stamped with a
+ * dotted regional time Orchea could not read. Each one gets this second chance
+ * once, with a fresh seven days.
+ */
+function recoverOurOwnFailures(now) {
+  let names = []
+  try {
+    names = fs.readdirSync(FAILED_DIR).filter((name) => name.endsWith('.json'))
+  } catch {
+    return
+  }
+  for (const name of names) {
+    const file = path.join(FAILED_DIR, name)
+    const entry = readEntry(file)
+    if (!entry || entry.recovered || !entry.event) continue
+    const fixedTime = normalizeTimestamp(entry.event.occurredAt)
+    const wrongAddress = /HTTP 404\b/.test(String(entry.lastError || ''))
+    if (!wrongAddress && fixedTime === entry.event.occurredAt) continue
+    entry.event = { ...entry.event, occurredAt: fixedTime }
+    entry.recovered = true
+    entry.queuedAt = now
+    entry.attempts = 0
+    entry.nextAttemptAt = 0
+    delete entry.failedAt
+    try {
+      writeAtomic(path.join(OUTBOX_DIR, name), JSON.stringify(entry))
+      fs.rmSync(file, { force: true })
+    } catch {
+      // Tried again on the next flush.
+    }
+  }
 }
 
 async function sendBatch(items, key, url, now) {
@@ -430,6 +476,7 @@ export async function flush() {
     if (!acquireLock(started)) return
     try {
       pruneFailed(started)
+      recoverOurOwnFailures(started)
       while (Date.now() - started < FLUSH_BUDGET_MS) {
         const now = Date.now()
         const batch = dueEntries(now, BATCH_SIZE)

@@ -35,9 +35,38 @@ export function resolveKey() {
   return process.env.BEACON_API_KEY || readTrimmed(path.join(BEACON_DIR, 'key'))
 }
 
+// Addresses Orchea used to live at. heybeacon.co stopped answering in December
+// 2026, but older installs still carry it in BEACON_URL or ~/.beacon/url, and
+// every update sent there is lost. Any of these means the public default.
+const RETIRED_HOSTS = [/(^|\.)heybeacon\.co$/i]
+
+/** The address to send to, with a retired Orchea address swapped for the current one. */
+export function normalizeUrl(raw) {
+  const url = String(raw || '').trim().replace(/\/+$/, '')
+  if (!url) return DEFAULT_URL
+  let host = ''
+  try {
+    host = new URL(url).hostname
+  } catch {
+    return DEFAULT_URL
+  }
+  return RETIRED_HOSTS.some((pattern) => pattern.test(host)) ? DEFAULT_URL : url
+}
+
 export function resolveUrl() {
-  const url = process.env.BEACON_URL || readTrimmed(path.join(BEACON_DIR, 'url')) || DEFAULT_URL
-  return url.replace(/\/+$/, '')
+  return normalizeUrl(process.env.BEACON_URL || readTrimmed(path.join(BEACON_DIR, 'url')))
+}
+
+// "2026-12-15T04.22.24Z": the Windows helper used to stamp times in the
+// computer's regional format, and some regions (India among them) separate
+// hours, minutes and seconds with dots. Orchea cannot read that, so it is
+// rewritten with colons before sending. Anything else is left as it is.
+const DOTTED_TIME = /^(\d{4}-\d{2}-\d{2}T\d{2})\.(\d{2})\.(\d{2})(.*)$/
+
+export function normalizeTimestamp(value) {
+  if (typeof value !== 'string') return value
+  const match = DOTTED_TIME.exec(value)
+  return match ? `${match[1]}:${match[2]}:${match[3]}${match[4]}` : value
 }
 
 // Existence only — never read the key just to decide whether one exists. A

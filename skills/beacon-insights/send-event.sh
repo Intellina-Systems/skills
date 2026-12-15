@@ -41,6 +41,10 @@ BEACON_API_KEY="${BEACON_API_KEY:-$(cat "$HOME/.beacon/key" 2>/dev/null || true)
 BEACON_URL="${BEACON_URL:-$(cat "$HOME/.beacon/url" 2>/dev/null || true)}"
 BEACON_URL="${BEACON_URL:-https://www.orchea.ai}"
 BEACON_URL="${BEACON_URL%/}" # tolerate a trailing slash
+# heybeacon.co is a retired Orchea address: anything sent there is lost.
+case "$BEACON_URL" in
+  *://heybeacon.co|*://heybeacon.co/*|*://*.heybeacon.co|*://*.heybeacon.co/*) BEACON_URL="https://www.orchea.ai" ;;
+esac
 
 TYPE="" TASK="" PLAN_TASK="" SUMMARY="" REASON="" CONFIDENCE="" ENGINEER="" REPO="" JSON=""
 MODEL="${BEACON_MODEL:-}" HARNESS="${BEACON_HARNESS:-}"
