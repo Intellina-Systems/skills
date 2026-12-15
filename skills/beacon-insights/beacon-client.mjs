@@ -14,7 +14,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 
-export const BEACON_DIR = path.join(os.homedir(), '.beacon')
+// BEACON_HOME moves everything (key, outbox, state, logs) elsewhere: for a
+// test run beside a real install, or a machine where the home folder is shared.
+export const BEACON_DIR = process.env.BEACON_HOME?.trim() || path.join(os.homedir(), '.beacon')
 const STATE_DIR = path.join(BEACON_DIR, 'state')
 const ERROR_LOG = path.join(BEACON_DIR, 'errors.log')
 const DEFAULT_URL = 'https://www.orchea.ai'

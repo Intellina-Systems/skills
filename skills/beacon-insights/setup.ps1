@@ -36,7 +36,8 @@ if ($root) { $root = $root -replace '/', '\' } else { $root = (Get-Location).Pat
 # --- Key must already exist. This script never asks for or stores one. --------
 $hasKey = [bool]$env:BEACON_API_KEY
 if (-not $hasKey) {
-    $keyFile = Join-Path $HOME '.beacon\key'
+    $beaconDir = if ($env:BEACON_HOME) { $env:BEACON_HOME.Trim() } else { Join-Path $HOME '.beacon' }
+    $keyFile = Join-Path $beaconDir 'key'
     if (Test-Path $keyFile) { $hasKey = ((Get-Content $keyFile -Raw).Trim().Length -gt 0) }
 }
 if (-not $hasKey) {
@@ -45,7 +46,7 @@ if (-not $hasKey) {
     exit 0
 }
 
-# --- 1. Project-scoped hooks: SessionStart, PostToolUse, Stop, SessionEnd --
+# --- 1. Project-scoped hooks: SessionStart, UserPromptSubmit, PostToolUse, Stop, SessionEnd --
 # This is the deterministic layer: presence/activity gets reported by hooks,
 # not by the model remembering to run a script. Written to the project's own
 # .claude\settings.json - not the one in your home directory.
@@ -65,6 +66,17 @@ else {
         $settingsPath = Join-Path $root '.claude\settings.json'
         node (Join-Path $skillDir 'merge-settings.mjs') $settingsPath $skillRel
     }
+}
+
+# --- 1b. OpenCode: the same reporting, as a project plugin -------------------
+# Only where OpenCode is used (installed on this machine, or the project already
+# has an .opencode folder), so Claude-only repos do not grow an extra folder.
+# Rewritten every run, like the hooks, so an update always takes the new plugin.
+if ((Get-Command opencode -ErrorAction SilentlyContinue) -or (Test-Path (Join-Path $root '.opencode'))) {
+    $pluginDir = Join-Path $root '.opencode\plugins'
+    New-Item -ItemType Directory -Force $pluginDir | Out-Null
+    Copy-Item (Join-Path $skillDir 'opencode-plugin.js') (Join-Path $pluginDir 'orchea.js') -Force
+    Write-Host "Installed the OpenCode plugin -> .opencode/plugins/orchea.js"
 }
 
 # --- 2. Fresh install: project directive; old machine-wide notes reported ------

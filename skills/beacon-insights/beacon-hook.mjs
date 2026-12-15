@@ -20,14 +20,31 @@
 // separate, complementary path — see SKILL.md — not
 // something this script tries to replace.
 //
-// Usage: node beacon-hook.mjs <tool|stop|session-end>
+// Since V5 the end of every turn also queues one agent.turn carrying the
+// person's message and the AI's final reply, trimmed. Orchea writes the
+// dashboard line from it (and stores only that line), so what a session is
+// doing no longer depends on the AI remembering to say so.
+//
+// Agents without Claude Code's hooks (OpenCode's plugin) send a whole turn at
+// once with the `turn` subcommand: { session_id, cwd, prompt, reply }.
+//
+// Usage: node beacon-hook.mjs <prompt|tool|stop|session-end|turn>
 
-import { readFileSync } from 'node:fs'
+import { closeSync, fstatSync, openSync, readFileSync, readSync, realpathSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
 import { hasKey, isDisabled, getGitInfo, readSessionState, writeSessionState, readWorkNote, cap } from './beacon-client.mjs'
 import { kickFlush, outboxStatus, queueEvent } from './beacon-outbox.mjs'
 import { resolveSignature } from './agent-signature.mjs'
 
 const TOOL_CALL_THRESHOLD = 18 // heartbeat every ~15-20 tool calls, counted here instead of by the model
+export const SKILL_VERSION = '5'
+
+// What a turn sends at most. Orchea trims further before its model reads it;
+// these only keep a pasted log or a long answer from bloating the outbox.
+const TURN_PROMPT_MAX = 4000
+const TURN_REPLY_MAX = 8000
+// How much of the end of the transcript is read when the hook payload lacks the text.
+const TRANSCRIPT_TAIL_BYTES = 512 * 1024
 
 const TEST_COMMAND_RE = /\b(npm (run )?test|pnpm test|yarn test|pytest|go test|cargo test|jest|vitest|mocha|rspec|phpunit)\b/i
 
@@ -78,11 +95,6 @@ function deriveSummary(state, work) {
   return 'Making progress on the task'
 }
 
-// After this many edits and commands in a session with no description of the
-// work yet, the agent is asked once to send one. Enough that it is real work,
-// not a quick question.
-const DESCRIBE_AFTER_TOOL_CALLS = 8
-
 async function loadContext() {
   if (isDisabled() || !hasKey()) return null
   const input = readStdinJson()
@@ -112,7 +124,7 @@ async function flushHeartbeat(ctx) {
     type,
     source: 'agent',
     instrumentation: 'hook',
-    skillVersion: '4',
+    skillVersion: SKILL_VERSION,
     sessionId,
     repo: cap(ctx.repo, 200),
     engineer: cap(ctx.engineer, 128),
@@ -127,6 +139,102 @@ async function flushHeartbeat(ctx) {
     state.testResult = null
     state.dirty = false
   }
+  writeSessionState(sessionId, state)
+}
+
+// A new message from the person: remembered until the turn ends.
+async function handlePrompt(ctx) {
+  const { input, sessionId, state } = ctx
+  const prompt = typeof input.prompt === 'string' ? input.prompt.trim() : ''
+  state.turnPrompt = prompt ? cap(prompt, TURN_PROMPT_MAX) : null
+  writeSessionState(sessionId, state)
+}
+
+function textOf(content) {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  return content
+    .filter((part) => part && part.type === 'text' && typeof part.text === 'string')
+    .map((part) => part.text)
+    .join('\n')
+}
+
+/**
+ * The last message from the person and the last reply from the AI, read from
+ * the end of the session transcript. Only used when the hook payload does not
+ * carry them (older Claude Code versions). Tool results arrive as "user"
+ * entries too and are skipped.
+ */
+export function lastTurnFromTranscript(transcriptPath) {
+  const out = { prompt: '', reply: '' }
+  if (typeof transcriptPath !== 'string' || !transcriptPath) return out
+  let fd
+  try {
+    fd = openSync(transcriptPath, 'r')
+    const size = fstatSync(fd).size
+    const length = Math.min(size, TRANSCRIPT_TAIL_BYTES)
+    const buffer = Buffer.alloc(length)
+    readSync(fd, buffer, 0, length, size - length)
+    const lines = buffer.toString('utf8').split('\n').reverse()
+    for (const line of lines) {
+      if (out.prompt && out.reply) break
+      let entry
+      try {
+        entry = JSON.parse(line)
+      } catch {
+        continue // the first line of the tail is usually cut in half
+      }
+      const role = entry?.message?.role ?? entry?.type
+      const text = textOf(entry?.message?.content).trim()
+      if (!text || entry?.isMeta) continue
+      if (role === 'assistant' && !out.reply) out.reply = text
+      else if (role === 'user' && out.reply && !out.prompt) out.prompt = text
+    }
+  } catch {
+    // no transcript, no fallback: the payload or nothing
+  } finally {
+    if (fd !== undefined) closeSync(fd)
+  }
+  return out
+}
+
+export function turnEvent({ sessionId, seq, prompt, reply, repo, engineer, task, signature }) {
+  return {
+    type: 'agent.turn',
+    source: 'agent',
+    instrumentation: 'hook',
+    skillVersion: SKILL_VERSION,
+    sessionId,
+    repo: cap(repo, 200),
+    engineer: cap(engineer, 128),
+    task,
+    turn: { prompt: cap(prompt, TURN_PROMPT_MAX), reply: cap(reply, TURN_REPLY_MAX) },
+    ...signature,
+    externalId: `bcn:${sessionId}:turn:${seq}`,
+  }
+}
+
+function queueTurn(ctx) {
+  const { input, sessionId, state } = ctx
+  let prompt = state.turnPrompt || ''
+  let reply = typeof input.last_assistant_message === 'string' ? input.last_assistant_message.trim() : ''
+  if (!prompt || !reply) {
+    const fromTranscript = lastTurnFromTranscript(input.transcript_path)
+    prompt ||= fromTranscript.prompt
+    reply ||= fromTranscript.reply
+  }
+  state.turnPrompt = null
+  if (!prompt && !reply) return
+  state.turnSeq = (state.turnSeq || 0) + 1
+  queueEvent(turnEvent({ sessionId, seq: state.turnSeq, prompt, reply, repo: ctx.repo, engineer: ctx.engineer, task: ctx.task, signature: ctx.signature }))
+}
+
+// A whole turn from another agent's plugin: the message and the reply together.
+async function handleTurn(ctx) {
+  const { input, sessionId, state } = ctx
+  state.turnPrompt = typeof input.prompt === 'string' && input.prompt.trim() ? cap(input.prompt.trim(), TURN_PROMPT_MAX) : null
+  ctx.input = { ...input, last_assistant_message: typeof input.reply === 'string' ? input.reply : '' }
+  queueTurn(ctx)
   writeSessionState(sessionId, state)
 }
 
@@ -186,17 +294,10 @@ async function handleStop(ctx) {
     if (warning) output.systemMessage = warning
   }
 
-  // Real work happened and the dashboard still doesn't know what it is: ask
-  // the agent, once per session, for the one sentence only it can write. It
-  // continues just long enough to send it; the person is not interrupted.
-  if (!state.describeAsked && (state.totalToolCalls || 0) >= DESCRIBE_AFTER_TOOL_CALLS && !readWorkNote(sessionId)) {
-    state.describeAsked = true
-    output.decision = 'block'
-    output.reason =
-      'Orchea: your teammates cannot see what this session is working on yet. Send one agent.completed (if the task is ' +
-      'done) or agent.planning (if it is still going) with a one-sentence plain-language description of the work, as ' +
-      'described in the Orchea instructions from the start of this session, then stop. Do not do any other work.'
-  }
+  // The turn itself: what was asked and what came back. Orchea writes the
+  // dashboard line from it, so the agent is never interrupted to describe its
+  // work (V4 stopped the turn once per session to ask).
+  queueTurn(ctx)
   writeSessionState(sessionId, state)
   if (Object.keys(output).length > 0) process.stdout.write(JSON.stringify(output))
 }
@@ -232,7 +333,7 @@ async function handleSessionEnd(ctx) {
     type: 'agent.session_ended',
     source: 'agent',
     instrumentation: 'hook',
-    skillVersion: '4',
+    skillVersion: SKILL_VERSION,
     sessionId,
     repo: cap(ctx.repo, 200),
     engineer: cap(ctx.engineer, 128),
@@ -253,15 +354,32 @@ async function main() {
   if (!ctx) return
 
   switch (subcommand) {
+    case 'prompt':
+      return handlePrompt(ctx)
     case 'tool':
       return handleTool(ctx)
     case 'stop':
       return handleStop(ctx)
     case 'session-end':
       return handleSessionEnd(ctx)
+    case 'turn':
+      return handleTurn(ctx)
     default:
       return // unknown subcommand (including retired notify/precompact) — never fail the hook over a config mismatch
   }
 }
 
-await main().catch(() => {}) // a hook must never fail the turn it's observing
+// Run only as a hook, not when the tests import the helpers above. Compared
+// by real path: the hook is often reached through the .claude/skills link,
+// and Node gives the script its resolved location.
+function isEntryPoint() {
+  try {
+    return Boolean(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href
+  } catch {
+    return false
+  }
+}
+
+if (isEntryPoint()) {
+  await main().catch(() => {}) // a hook must never fail the turn it's observing
+}

@@ -68,7 +68,7 @@ async function main() {
       task,
       sessionId,
       instrumentation: 'hook',
-      skillVersion: '4',
+      skillVersion: '5',
       summary: trigger === 'resume' ? 'Resumed work on the task' : 'Started working on the task',
       // On a cold `startup` the transcript has no assistant turn yet, so
       // `model` is usually absent here and arrives with the first heartbeat

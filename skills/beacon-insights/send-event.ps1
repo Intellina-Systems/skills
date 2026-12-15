@@ -67,7 +67,7 @@ foreach ($arg in $Rest) {
   else { [Console]::Error.WriteLine("send-event: ignoring unrecognized argument '$arg'") }
 }
 
-$beaconDir = Join-Path $HOME '.beacon'
+$beaconDir = if ($env:BEACON_HOME) { $env:BEACON_HOME.Trim() } else { Join-Path $HOME '.beacon' }
 if (Test-Path (Join-Path $beaconDir 'disabled')) { exit 0 }
 
 $apiKey = $env:BEACON_API_KEY
@@ -177,7 +177,7 @@ else {
     [Console]::Error.WriteLine('send-event: no event type given, nothing sent (try: send-event.ps1 agent.heartbeat "summary")')
     exit 0
   }
-  $obj = @{ type = $Type; skillVersion = '4' }
+  $obj = @{ type = $Type; skillVersion = '5' }
   if ($Task) { $obj.task = $Task }
   if ($PlanTask) { $obj.planTaskId = $PlanTask }
   if ($Engineer) { $obj.engineer = $Engineer }

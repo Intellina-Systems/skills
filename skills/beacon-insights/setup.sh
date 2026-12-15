@@ -38,7 +38,8 @@ done
 
 # --- Key must already exist. This script never asks for or stores one. --------
 KEY="${BEACON_API_KEY:-}"
-[ -z "$KEY" ] && [ -s "$HOME/.beacon/key" ] && KEY="$(cat "$HOME/.beacon/key")"
+BEACON_DIR="${BEACON_HOME:-$HOME/.beacon}"
+[ -z "$KEY" ] && [ -s "$BEACON_DIR/key" ] && KEY="$(cat "$BEACON_DIR/key")"
 if [ -z "$KEY" ]; then
   echo "No Beacon API key found."
   echo "Create one first:  mkdir -p ~/.beacon && printf %s 'orc_YOUR_KEY' > ~/.beacon/key && chmod 600 ~/.beacon/key"
@@ -46,7 +47,7 @@ if [ -z "$KEY" ]; then
 fi
 unset KEY # don't keep it in memory; we only needed to know it exists
 
-# --- 1. Project-scoped hooks: SessionStart, PostToolUse, Stop, SessionEnd --
+# --- 1. Project-scoped hooks: SessionStart, UserPromptSubmit, PostToolUse, Stop, SessionEnd --
 # This is the deterministic layer: presence/activity gets reported by hooks,
 # not by the model remembering to run a script. Written to the project's own
 # .claude/settings.json - not the one in your home directory.
@@ -60,6 +61,15 @@ else
   else
     node "$SKILL_DIR/merge-settings.mjs" "$ROOT/.claude/settings.json" "$SKILL_REL"
   fi
+fi
+
+# --- 1b. OpenCode: the same reporting, as a project plugin -------------------
+# Only where OpenCode is used (installed on this machine, or the project already
+# has an .opencode folder), so Claude-only repos do not grow an extra folder.
+# Rewritten every run, like the hooks, so an update always takes the new plugin.
+if command -v opencode >/dev/null 2>&1 || [ -d "$ROOT/.opencode" ]; then
+  mkdir -p "$ROOT/.opencode/plugins" && cp "$SKILL_DIR/opencode-plugin.js" "$ROOT/.opencode/plugins/orchea.js" &&
+    echo "Installed the OpenCode plugin -> .opencode/plugins/orchea.js"
 fi
 
 # --- 2. Fresh install: project directive; old machine-wide notes reported ------
