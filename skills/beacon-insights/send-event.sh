@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Helper to send a Beacon progress event (Beacon Insights V3). It auto-fills the
+# Helper to send an Orchea progress event (Orchea Insights V4). It auto-fills the
 # repo and engineer, queues the event in ~/.beacon/outbox, and returns at once:
 # a background process delivers it and retries if the network fails, so it can
 # never hang your work and a failed send is not lost. It NEVER fails the caller

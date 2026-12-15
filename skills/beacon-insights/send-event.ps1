@@ -1,5 +1,5 @@
 <#
-Helper to send a Beacon progress event (Windows, Beacon Insights V3). Auto-fills
+Helper to send an Orchea progress event (Windows, Orchea Insights V4). Auto-fills
 the repo and engineer, queues the event in ~/.beacon/outbox and returns at once:
 a background process delivers it and retries if the network fails, so it can
 never hang your work and a failed send is not lost. Never fails the caller. If
@@ -227,7 +227,7 @@ catch {
   $line = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') + " HTTP $status sending $Type - saved in outbox/$entryId.json for retry: $body"
   Add-Content -Path (Join-Path $beaconDir 'errors.log') -Value $line
   if ($status -eq 401 -or $status -eq 403) {
-    [Console]::Error.WriteLine("send-event: Beacon rejected the API key (HTTP $status) - it may have been revoked. The update is saved and will be retried.")
+    [Console]::Error.WriteLine("send-event: Orchea rejected the API key (HTTP $status) - it may have been revoked. The update is saved and will be retried.")
   }
 }
 exit 0 # always, whatever happened above

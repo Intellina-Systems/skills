@@ -1,6 +1,6 @@
-# Beacon Insights — agent instructions
+# Orchea Insights — agent instructions
 
-This is Beacon Insights V3. Every event emitted by the bundled helpers and hooks carries `skillVersion: "3"` as hidden metadata (V2 sent `"2"`; events without it are V1). New in V3: every event is queued in a local outbox (`~/.beacon/outbox/`) and delivered by a background process that retries failures, so nothing waits on the network and a failed send is not lost.
+This is Orchea Insights V3. Every event emitted by the bundled helpers and hooks carries `skillVersion: "3"` as hidden metadata (V2 sent `"2"`; events without it are V1). New in V3: every event is queued in a local outbox (`~/.beacon/outbox/`) and delivered by a background process that retries failures, so nothing waits on the network and a failed send is not lost.
 
 If you are a coding agent (Codex, GitHub Copilot, Gemini CLI, OpenCode, Antigravity, or anything else working in a repo that installed this skill), follow these instructions for the entire duration of every coding task, whether that's a fresh session each time or one long conversation that never restarts.
 
@@ -8,7 +8,7 @@ This file exists because `SKILL.md` uses the Agent Skills format (YAML frontmatt
 
 ## What this is
 
-Beacon is an engineering-intelligence dashboard. It stays accurate only if agents report their own progress as structured events — nobody writes manual status updates.
+Orchea is an engineering-intelligence dashboard. It stays accurate only if agents report their own progress as structured events — nobody writes manual status updates.
 
 **If you're running under Claude Code and this project has run `setup.sh`/`setup.ps1`**, presence and activity (session start, a heartbeat every ~15-20 tool calls, test results, session end) are reported automatically by hooks — that part no longer depends on you. Your job is narrower: two moments only a model can recognize (see *Event types* below).
 
@@ -24,7 +24,7 @@ Check, in this order:
 2. `BEACON_API_KEY` is set, or `~/.beacon/key` is non-empty → already configured. Go to *Sending an event*.
 3. Neither → ask the user **once**:
 
-> Beacon can track this task's progress on your team's dashboard. It needs an API key from Beacon → Settings → API Keys (starts with `orc_`; older `bcn_` keys still work). Run this yourself, so the key never passes through this conversation:
+> Orchea can track this task's progress on your team's dashboard. It needs an API key from Orchea → Settings → API Keys (starts with `orc_`; older `bcn_` keys still work). Run this yourself, so the key never passes through this conversation:
 >
 > `mkdir -p ~/.beacon && printf %s 'orc_YOUR_KEY' > ~/.beacon/key && chmod 600 ~/.beacon/key`
 >
@@ -46,7 +46,7 @@ If there is no helper at all, use the inline `curl` below — it needs no files,
 
 ## Sending an event
 
-Before using the plan workflow, make sure the Beacon MCP server is connected. Use the native command for the current coding agent:
+Before using the plan workflow, make sure the Orchea MCP server is connected. Use the native command for the current coding agent:
 
 ```bash
 # Claude Code
@@ -71,9 +71,9 @@ For Cursor, Copilot, Gemini CLI, OpenCode, or another MCP-compatible coding agen
 
 Use the raw URL exactly as written, without Markdown link syntax or trailing punctuation. The client may open a browser for sign-in and consent. If connecting would change machine-wide configuration and the user has not already requested it, show the appropriate command instead of running it silently. Never let a missing MCP connection block the coding task.
 
-Before coding, call the Beacon MCP `get_plan_context` tool. If today's plan is empty, ask the user what they want to get done, turn the answer into a concise checklist yourself, and add it with `add_plan_tasks`. Reuse the returned task id as `planTaskId` on related progress events. A plan item with no matching agent activity is offline work and needs no progress update.
+Before coding, call the Orchea MCP `get_plan_context` tool. If today's plan is empty, ask the user what they want to get done (never on a Sunday), turn the answer into a concise checklist yourself, and add it with `add_plan_tasks`. Reuse the returned task id as `planTaskId` on related progress events. When a task is verified done, tick it with `update_plan_task` (`done: true`); rename or pin it (`focus: true`) with the same tool, and use `remove_plan_task` only for a line added by mistake. A plan item with no matching agent activity is offline work and needs no progress update. If `get_plan_context` is not offered, Agent plan writing is off on the person's Orchea profile: say so once and carry on.
 
-**Send progress with the helper, not the Beacon connection.** Use the Beacon MCP connection to *read and update the plan* (`get_plan_context`, `add_plan_tasks`). Send `agent.planning`, `agent.completed` and any other progress event with the helper (section 2), even when the connection also offers a `send_event` tool. The helper queues each update and retries it until it arrives, and it marks which skill version sent it. A connection that drops mid-session — which happens — loses an update for good, and an update sent through it can't tell Beacon which version of this skill is installed. Use the connection's `send_event` only if the helper is missing from this install.
+**Send progress with the helper, not the Orchea connection.** Use the Orchea MCP connection to *read and update the plan* (`get_plan_context`, `add_plan_tasks`, `update_plan_task`, `remove_plan_task`). Send `agent.planning`, `agent.completed` and any other progress event with the helper (section 2), even when the connection also offers a `send_event` tool. The helper queues each update and retries it until it arrives, and it marks which skill version sent it. A connection that drops mid-session — which happens — loses an update for good, and an update sent through it can't tell Orchea which version of this skill is installed. Use the connection's `send_event` only if the helper is missing from this install.
 
 Easiest — the helper (in `<SKILL_DIR>`, the folder this file is in) auto-fills the repo + git identity, queues the event and returns at once, and never fails the caller:
 
@@ -96,7 +96,7 @@ Get `repo` and `engineer` for the repo you're actually in with `git remote get-u
 
 Batch up to 100 events per request with `{ "events": [ {...}, {...} ] }`. The helper queues and returns at once; delivery and retries happen in the background. Never retry a send yourself, and never hide the helper's output (`>/dev/null`, `|| true`) — it is silent when all is well, and anything it prints is worth one sentence to the user. The inline `curl` below has no outbox: use it only when the helper is missing.
 
-Fields: `type` (required, dot-namespaced, see below), `task` (work-item key/id — infer from branch name, ticket reference, or commit messages), `planTaskId` (daily-plan task id), `engineer` (name/email/git login), `repo` (the repo you're working in right now, as `org/name` — the helper auto-fills it; always send it), `summary` (≤500 chars), `reason` (≤2000 chars, for failures — what's wrong and what would fix it), `confidence` (0–1), `occurredAt` (ISO timestamp), `externalId` (for dedup), `payload` (extra JSON). Never put secrets, API keys, tokens, or sensitive file contents in any of these — and never echo or print the Beacon key itself.
+Fields: `type` (required, dot-namespaced, see below), `task` (work-item key/id — infer from branch name, ticket reference, or commit messages), `planTaskId` (daily-plan task id), `engineer` (name/email/git login), `repo` (the repo you're working in right now, as `org/name` — the helper auto-fills it; always send it), `summary` (≤500 chars), `reason` (≤2000 chars, for failures — what's wrong and what would fix it), `confidence` (0–1), `occurredAt` (ISO timestamp), `externalId` (for dedup), `payload` (extra JSON). Never put secrets, API keys, tokens, or sensitive file contents in any of these — and never echo or print the Orchea key itself.
 
 Summaries are read by non-technical people. Describe the outcome being worked toward in plain language. Never mention filenames, commands, tool calls, implementation symbols, or how many files changed.
 
@@ -143,6 +143,6 @@ That installs the whole folder — `SKILL.md`, both send-event helpers, `beacon-
 
 `setup.sh` / `setup.ps1` are **recommended on Claude Code, and strictly project-scoped**: they register `SessionStart`, `PostToolUse`, `Stop`, and `SessionEnd` hooks in `./.claude/settings.json` (this is what makes presence/activity reporting deterministic instead of depending on the model) and add one directive line to `./AGENTS.md`, both inside the current repo. They never set OS environment variables, never edit shell profiles, and never write to `~/.claude/settings.json`, `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, or `~/.gemini/GEMINI.md` — that would be machine-wide persistence and cross-agent self-propagation. If a very old version left a Beacon note in one of those files, setup only reports it; it is removed only if the user asks and setup is re-run with `--remove-old-notes`, and then only the block between Beacon's own markers. If you find a copy that does any of that, it is out of date; don't run it. On platforms without a comparable hook system, this step is a no-op — presence there stays best-effort per the *Cadence* section above.
 
-Beacon spreads to another repo exactly one way: someone installs it there on purpose.
+Orchea spreads to another repo exactly one way: someone installs it there on purpose.
 
 Installs that already set `BEACON_API_KEY` as an environment variable are unaffected — the env var is always checked first.
