@@ -90,18 +90,18 @@ async function main() {
   const howToSend = existsSync(bashHelper)
     ? `  bash "${shellPath(bashHelper)}" --type agent.planning --plan-task PLAN_TASK_ID --summary "plain-language outcome"\n` +
       `  (Windows PowerShell: powershell -File "${psHelper}" -Type agent.planning -Summary "...")\n`
-    : '  the Beacon MCP send_event tool (the helper scripts are missing from this install)\n'
+    : '  the Orchea MCP send_event tool (the helper scripts are missing from this install)\n'
 
   const additionalContext =
-    'Beacon insights (V4) is active for this project. Presence and activity are reported automatically by hooks — you do not need to run anything for the dashboard to show this session is live. ' +
-    'Start by calling the Beacon MCP get_plan_context tool. If there is no plan today, ask the user what they want to get done, turn their answer into a concise checklist, and add it with add_plan_tasks. Keep the returned plan task id with related progress events; offline tasks need no progress. ' +
+    'Orchea insights (V4) is active for this project. Presence and activity are reported automatically by hooks — you do not need to run anything for the dashboard to show this session is live. ' +
+    'Start by calling the Orchea MCP get_plan_context tool. If there is no plan today, ask the user what they want to get done (never on a Sunday), turn their answer into a concise checklist, and add it with add_plan_tasks. Keep the returned plan task id with related progress events, and tick the task with update_plan_task once it is verified done; offline tasks need no progress. If get_plan_context is not offered, Agent plan writing is off on their Orchea profile: say so once and carry on. ' +
     'What hooks cannot see is what the work actually is. Your teammates read these lines on the dashboard, so two moments need you to say it, each time it genuinely happens:\n' +
     '  - agent.planning, as soon as you understand the task: one sentence on what you are doing and why it matters\n' +
     '  - agent.completed, once the task is verified done: one sentence on what changed for the people using it\n' +
     'Your latest description is also what the automatic updates show while you work, so send agent.planning early in every task. ' +
     'Good: "Fixing the assessment results screen so correct answers stop showing as wrong". ' +
     'Bad: "Started working on the task", "Making progress", "Checked the work and everything passed". ' +
-    'Send these with this exact command (the path is where the helper is installed on this machine) — not with the Beacon MCP send_event tool, which loses the update if the connection drops and cannot report this skill\'s version; use the Beacon MCP connection for the plan only:\n' +
+    'Send these with this exact command (the path is where the helper is installed on this machine) — not with the Orchea MCP send_event tool, which loses the update if the connection drops and cannot report this skill\'s version; use the Orchea MCP connection for the plan only:\n' +
     howToSend +
     'The helper queues the update and returns immediately; a background process delivers it and retries if the network fails, so it never slows the work. ' +
     'Do not redirect its output to /dev/null or append "|| true" — it is silent when all is well, and anything it prints is a real problem worth one sentence to the user. ' +
