@@ -49,7 +49,9 @@ const server = http.createServer((req, res) => {
     }
     if (events.some((e) => e.type === mock.badType)) return res.writeHead(400).end('{"error":"Invalid event payload"}')
     mock.received.push(...events)
-    res.writeHead(201, { 'content-type': 'application/json' }).end(JSON.stringify({ inserted: events.length }))
+    const reply = { inserted: events.length }
+    if (mock.latestSkillVersion) reply.latestSkillVersion = mock.latestSkillVersion
+    res.writeHead(201, { 'content-type': 'application/json' }).end(JSON.stringify(reply))
   })
 })
 await new Promise((r) => server.listen(0, '127.0.0.1', r))
@@ -778,6 +780,49 @@ if (process.platform === 'win32') {
   check('a failure inside the plugin never reaches OpenCode', !threw)
   const absent = await plugin.OrcheaProgress({ client: fakeClient, directory: os.tmpdir(), worktree: os.tmpdir() })
   check('without the skill installed the plugin does nothing', typeof absent === 'object' && !absent.event)
+}
+
+// --------------------------------------- 21. "A newer version is available" (V5)
+{
+  const home = freshHome()
+  mock.mode = '201'
+  mock.received = []
+  const startCtx = (id) => {
+    const ss = run(process.execPath, [path.join(SKILL, 'session-start-hook.mjs')], {
+      home,
+      input: JSON.stringify({ session_id: id, cwd: SKILL, source: 'startup' }),
+    })
+    try {
+      return JSON.parse(ss.stdout).hookSpecificOutput.additionalContext
+    } catch {
+      return ''
+    }
+  }
+  // An older server names no version: nothing is said.
+  const first = startCtx('upd-1')
+  await waitFor(() => mock.received.some((e) => e.sessionId === 'upd-1'))
+  await sleep(500)
+  check('no update line while Orchea names no newer version', !/newer version/.test(first) && /Orchea insights \(V5\)/.test(first), first.slice(0, 200))
+
+  mock.latestSkillVersion = 6
+  startCtx('upd-2') // its delivery brings back "6"
+  await waitFor(() => mock.received.some((e) => e.sessionId === 'upd-2'))
+  await sleep(800)
+  const latestFile = path.join(home, '.beacon', 'latest-version')
+  check('the newest version Orchea names is remembered', fs.existsSync(latestFile) && fs.readFileSync(latestFile, 'utf8') === '6')
+  const told = startCtx('upd-3')
+  check('the next session start tells the AI once, naming both versions', /newer version of the Orchea add-on \(V6; this project has V5\)/.test(told), told.slice(0, 300))
+  const again = startCtx('upd-4')
+  check('not again the same day', !/newer version/.test(again))
+  fs.writeFileSync(path.join(home, '.beacon', 'update-told'), '2000-01-01')
+  check('again on a later day', /newer version/.test(startCtx('upd-5')))
+  mock.latestSkillVersion = 5
+  startCtx('upd-6')
+  await waitFor(() => mock.received.some((e) => e.sessionId === 'upd-6'))
+  await sleep(800)
+  fs.writeFileSync(path.join(home, '.beacon', 'update-told'), '2000-01-01')
+  check('silent once the installed version is the newest', !/newer version/.test(startCtx('upd-7')))
+  delete mock.latestSkillVersion
 }
 
 server.close()

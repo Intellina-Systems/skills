@@ -41,7 +41,7 @@ KEY="${BEACON_API_KEY:-}"
 BEACON_DIR="${BEACON_HOME:-$HOME/.beacon}"
 [ -z "$KEY" ] && [ -s "$BEACON_DIR/key" ] && KEY="$(cat "$BEACON_DIR/key")"
 if [ -z "$KEY" ]; then
-  echo "No Beacon API key found."
+  echo "No Orchea API key found."
   echo "Create one first:  mkdir -p ~/.beacon && printf %s 'orc_YOUR_KEY' > ~/.beacon/key && chmod 600 ~/.beacon/key"
   exit 0
 fi

@@ -20,7 +20,8 @@
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { hasKey, isDisabled, getGitInfo, pruneOldState, cap } from './beacon-client.mjs'
+import { hasKey, isDisabled, getGitInfo, pruneOldState, cap, readLatestVersion, shouldMentionUpdate } from './beacon-client.mjs'
+import { SKILL_VERSION } from './beacon-hook.mjs'
 import { kickFlush, queueEvent } from './beacon-outbox.mjs'
 import { resolveSignature } from './agent-signature.mjs'
 
@@ -68,7 +69,7 @@ async function main() {
       task,
       sessionId,
       instrumentation: 'hook',
-      skillVersion: '5',
+      skillVersion: SKILL_VERSION,
       summary: trigger === 'resume' ? 'Resumed work on the task' : 'Started working on the task',
       // On a cold `startup` the transcript has no assistant turn yet, so
       // `model` is usually absent here and arrives with the first heartbeat
@@ -92,21 +93,21 @@ async function main() {
       `  (Windows PowerShell: powershell -File "${psHelper}" -Type agent.planning -Summary "...")\n`
     : '  the Orchea MCP send_event tool (the helper scripts are missing from this install)\n'
 
+  // Told once a day, by the person's own AI, while a newer add-on exists.
+  const latest = readLatestVersion()
+  const updateLine = shouldMentionUpdate(SKILL_VERSION)
+    ? `A newer version of the Orchea add-on (V${latest}; this project has V${SKILL_VERSION}) is available. Tell the user in one sentence, once, and point them to the update bar at the top of Orchea, which has the command to run. `
+    : ''
+
   const additionalContext =
-    'Orchea insights (V4) is active for this project. Presence and activity are reported automatically by hooks — you do not need to run anything for the dashboard to show this session is live. ' +
-    'Start by calling the Orchea MCP get_plan_context tool. If there is no plan today, ask the user what they want to get done (never on a Sunday), turn their answer into a concise checklist, and add it with add_plan_tasks. Keep the returned plan task id with related progress events, and tick the task with update_plan_task once it is verified done; offline tasks need no progress. If get_plan_context is not offered, Agent plan writing is off on their Orchea profile: say so once and carry on. ' +
-    'What hooks cannot see is what the work actually is. Your teammates read these lines on the dashboard, so two moments need you to say it, each time it genuinely happens:\n' +
-    '  - agent.planning, as soon as you understand the task: one sentence on what you are doing and why it matters\n' +
-    '  - agent.completed, once the task is verified done: one sentence on what changed for the people using it\n' +
-    'Your latest description is also what the automatic updates show while you work, so send agent.planning early in every task. ' +
-    'Good: "Fixing the assessment results screen so correct answers stop showing as wrong". ' +
-    'Bad: "Started working on the task", "Making progress", "Checked the work and everything passed". ' +
-    'Send these with this exact command (the path is where the helper is installed on this machine) — not with the Orchea MCP send_event tool, which loses the update if the connection drops and cannot report this skill\'s version; use the Orchea MCP connection for the plan only:\n' +
+    `Orchea insights (V${SKILL_VERSION}) is active for this project. Every turn is reported automatically: the user's message and your final reply are sent to Orchea, which writes a one-line description of the work for the team dashboard. You do not need to run anything for that. ` +
+    updateLine +
+    'Start by calling the Orchea MCP get_plan_context tool. If there is no plan today, ask the user what they want to get done (never on a Sunday, and not for a quick question), turn their answer into a concise checklist, and add it with add_plan_tasks. Tick a plan task with update_plan_task once it is verified done. If get_plan_context is not offered, Agent plan writing is off on their Orchea profile: say so once and carry on. ' +
+    'Your final reply in each turn is what the dashboard line is written from, so end real work with a plain sentence on what changed. ' +
+    'For a substantial task you may also name it up front, which becomes the title of the session on the dashboard:\n' +
     howToSend +
-    'The helper queues the update and returns immediately; a background process delivers it and retries if the network fails, so it never slows the work. ' +
-    'Do not redirect its output to /dev/null or append "|| true" — it is silent when all is well, and anything it prints is a real problem worth one sentence to the user. ' +
-    'Every summary must explain the outcome to a non-technical reader; never mention filenames, commands, tools, symbols, or edited-file counts. ' +
-    'If a genuinely noteworthy thing happens that neither covers, agent.heartbeat with a one-line summary is fine too — only when there is something worth saying. ' +
+    'The helper queues the update and returns immediately. Do not redirect its output to /dev/null or append "|| true": it is silent when all is well, and anything it prints is a real problem worth one sentence to the user. ' +
+    'Write every summary for a non-technical reader; never mention filenames, commands, tools or task keys. ' +
     `Full guidance: ${shellPath(path.join(SKILL_DIR, 'SKILL.md'))}.`
 
   process.stdout.write(

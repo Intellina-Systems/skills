@@ -41,7 +41,7 @@ if (-not $hasKey) {
     if (Test-Path $keyFile) { $hasKey = ((Get-Content $keyFile -Raw).Trim().Length -gt 0) }
 }
 if (-not $hasKey) {
-    Write-Host "No Beacon API key found."
+    Write-Host "No Orchea API key found."
     Write-Host "Create one first:  mkdir `"`$HOME\.beacon`" -Force; Set-Content `"`$HOME\.beacon\key`" 'orc_YOUR_KEY' -NoNewline"
     exit 0
 }
