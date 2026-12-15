@@ -31,6 +31,7 @@ const HOOK_TIMEOUT = 8
 // that already has them.
 const registrations = [
   { event: 'SessionStart', matcher: 'startup|resume|clear|compact', command: `node "${base}/session-start-hook.mjs"` },
+  { event: 'UserPromptSubmit', command: `node "${base}/beacon-hook.mjs" prompt` },
   { event: 'PostToolUse', matcher: 'Edit|Write|MultiEdit|NotebookEdit|Bash', command: `node "${base}/beacon-hook.mjs" tool` },
   { event: 'Stop', command: `node "${base}/beacon-hook.mjs" stop` },
   { event: 'SessionEnd', command: `node "${base}/beacon-hook.mjs" session-end` },

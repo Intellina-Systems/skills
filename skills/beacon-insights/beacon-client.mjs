@@ -14,10 +14,55 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFileSync } from 'node:child_process'
 
-export const BEACON_DIR = path.join(os.homedir(), '.beacon')
+// BEACON_HOME moves everything (key, outbox, state, logs) elsewhere: for a
+// test run beside a real install, or a machine where the home folder is shared.
+export const BEACON_DIR = process.env.BEACON_HOME?.trim() || path.join(os.homedir(), '.beacon')
 const STATE_DIR = path.join(BEACON_DIR, 'state')
 const ERROR_LOG = path.join(BEACON_DIR, 'errors.log')
 const DEFAULT_URL = 'https://www.orchea.ai'
+
+const LATEST_FILE = path.join(BEACON_DIR, 'latest-version')
+const TOLD_FILE = path.join(BEACON_DIR, 'update-told')
+
+/** The newest add-on version Orchea last named, or 0 when it never has. */
+export function readLatestVersion() {
+  try {
+    return Number.parseInt(fs.readFileSync(LATEST_FILE, 'utf8'), 10) || 0
+  } catch {
+    return 0
+  }
+}
+
+export function rememberLatestVersion(version) {
+  try {
+    fs.mkdirSync(BEACON_DIR, { recursive: true })
+    fs.writeFileSync(LATEST_FILE, String(version))
+  } catch {
+    // best effort: it is learned again on the next delivery
+  }
+}
+
+/**
+ * True at most once per local day, and only while a newer version exists:
+ * the person hears about an update once a day from their AI, not every session.
+ */
+export function shouldMentionUpdate(installed, now = new Date()) {
+  const latest = readLatestVersion()
+  if (latest <= Number(installed)) return false
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  try {
+    if (fs.readFileSync(TOLD_FILE, 'utf8').trim() === today) return false
+  } catch {
+    // never told
+  }
+  try {
+    fs.mkdirSync(BEACON_DIR, { recursive: true })
+    fs.writeFileSync(TOLD_FILE, today)
+  } catch {
+    // best effort
+  }
+  return true
+}
 
 export function isDisabled() {
   return fs.existsSync(path.join(BEACON_DIR, 'disabled'))

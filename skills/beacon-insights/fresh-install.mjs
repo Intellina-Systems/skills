@@ -69,9 +69,9 @@ export function removeLegacyBlocks(home = os.homedir()) {
 }
 
 export const PROJECT_DIRECTIVE =
-  'This repo uses the beacon-insights skill: report coding progress to Beacon with the send-event helper in ' +
-  '.agents/skills/beacon-insights (or .claude/skills/beacon-insights) — run it from there, and never hide its output. ' +
-  "Use the Beacon MCP connection for the plan only. See that folder's SKILL.md for when to send what."
+  'This repo uses the beacon-insights skill: your work here is reported to Orchea. Read ' +
+  '.agents/skills/beacon-insights/SKILL.md (or .claude/skills/beacon-insights/SKILL.md) at the start of a task and follow it; ' +
+  'run its send-event helper from that folder, and never hide its output.'
 
 const PROJECT_BLOCK = /\n?<!-- beacon-insights:project\b[^>]*-->[\s\S]*?<!-- \/beacon-insights:project -->\n?/g
 

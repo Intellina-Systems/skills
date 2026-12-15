@@ -54,6 +54,7 @@ import {
   isDisabled,
   logFailure,
   normalizeTimestamp,
+  rememberLatestVersion,
   resolveKey,
   resolveUrl,
   writeWorkNote,
@@ -355,6 +356,16 @@ async function post(events, key, url) {
       signal: controller.signal,
     })
     let detail = ''
+    if (res.ok) {
+      // Orchea names its newest add-on version on every reply; the next
+      // session start uses it to tell the person an update exists.
+      try {
+        const latest = (await res.json())?.latestSkillVersion
+        if (Number.isInteger(latest)) rememberLatestVersion(latest)
+      } catch {
+        // an older server, or no body
+      }
+    }
     if (!res.ok) {
       try {
         detail = (await res.text()).slice(0, 300)

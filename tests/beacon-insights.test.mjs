@@ -15,7 +15,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const SKILL = path.resolve(process.argv[2] ?? path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'skills', 'beacon-insights'))
 const OUTBOX_JS = path.join(SKILL, 'beacon-outbox.mjs')
@@ -49,7 +49,9 @@ const server = http.createServer((req, res) => {
     }
     if (events.some((e) => e.type === mock.badType)) return res.writeHead(400).end('{"error":"Invalid event payload"}')
     mock.received.push(...events)
-    res.writeHead(201, { 'content-type': 'application/json' }).end(JSON.stringify({ inserted: events.length }))
+    const reply = { inserted: events.length }
+    if (mock.latestSkillVersion) reply.latestSkillVersion = mock.latestSkillVersion
+    res.writeHead(201, { 'content-type': 'application/json' }).end(JSON.stringify(reply))
   })
 })
 await new Promise((r) => server.listen(0, '127.0.0.1', r))
@@ -286,7 +288,7 @@ async function flushNow(home, extraEnv) {
   check('session-start no longer warns at the start of work', !/failed locally/.test(ctx))
   await waitFor(() => mock.received.some((e) => e.type === 'agent.session_started'))
   const started = mock.received.find((e) => e.type === 'agent.session_started')
-  check('session_started delivered in the background, skillVersion 4', started?.skillVersion === '4', started)
+  check('session_started delivered in the background, skillVersion 5', started?.skillVersion === '5', started)
 
   for (let i = 0; i < 18; i++) {
     run(process.execPath, [path.join(SKILL, 'beacon-hook.mjs'), 'tool'], {
@@ -339,7 +341,7 @@ const bash = process.env.BASH_PATH || (process.platform === 'win32' ? 'C:\\Progr
   check('send-event.sh (Node available) prints nothing and returns quickly', r.stdout.trim() === '' && r.stderr.trim() === '' && r.ms < 3000, { ms: r.ms, out: r.stdout, err: r.stderr })
   await waitFor(() => mock.received.some((e) => e.summary === 'Plan via bash'))
   const ev = mock.received.find((e) => e.summary === 'Plan via bash')
-  check('…delivered in the background with skillVersion 4 and model instrumentation', ev?.skillVersion === '4' && ev?.instrumentation === 'model', ev)
+  check('…delivered in the background with skillVersion 5 and model instrumentation', ev?.skillVersion === '5' && ev?.instrumentation === 'model', ev)
 
   // json_escape must work on BSD/macOS sed too, not only GNU: a summary with a
   // newline, quote, backslash and tab still arrives as valid JSON, unchanged.
@@ -384,7 +386,7 @@ if (process.platform === 'win32') {
   check('send-event.ps1 prints nothing', r.stdout.trim() === '' && r.stderr.trim() === '', { out: r.stdout, err: r.stderr })
   await waitFor(() => mock.received.some((e) => e.summary === 'Plan via ps'))
   const ev = mock.received.find((e) => e.summary === 'Plan via ps')
-  check('…delivered with skillVersion 4, externalId and occurredAt', ev?.skillVersion === '4' && !!ev?.externalId && !!ev?.occurredAt, ev)
+  check('…delivered with skillVersion 5, externalId and occurredAt', ev?.skillVersion === '5' && !!ev?.externalId && !!ev?.occurredAt, ev)
   check('…with the time written HH:mm:ss, whatever the region', /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(ev?.occurredAt ?? ''), ev?.occurredAt)
 
   // Force regions that write times or years differently: India (04.22.24), Thailand (Buddhist year).
@@ -646,6 +648,181 @@ if (process.platform === 'win32') {
   await flushNow(home)
   check('…but only once', failed(home).includes('4-again.json'), failed(home))
   mock.mode = '201'
+}
+
+// ------------------------------------------------- 19. one update per turn (V5)
+{
+  const home = freshHome()
+  mock.mode = '201'
+  mock.received = []
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'bcn-turn-repo-'))
+  const hook = (sub, payload) =>
+    run(process.execPath, [path.join(SKILL, 'beacon-hook.mjs'), sub], { home, input: JSON.stringify({ cwd: repo, ...payload }) })
+
+  // The ordinary turn: the message from the prompt hook, the reply from the Stop payload.
+  hook('prompt', { session_id: 'turn-1', prompt: 'bro why is the pdf upload broken on the phone??' })
+  const stop = hook('stop', { session_id: 'turn-1', last_assistant_message: 'Fixed: the new Expo rejects the old upload format.' })
+  check('a turn never interrupts the agent (no block, no reason)', !/"decision"/.test(stop.stdout) && !/"reason"/.test(stop.stdout), stop.stdout)
+  await waitFor(() => mock.received.some((e) => e.type === 'agent.turn'))
+  const turn = mock.received.find((e) => e.type === 'agent.turn')
+  check('the end of a turn sends one agent.turn with the message and the reply', turn?.turn?.prompt === 'bro why is the pdf upload broken on the phone??' && turn?.turn?.reply === 'Fixed: the new Expo rejects the old upload format.', turn)
+  check('…tagged with the session, version 5, and a per-turn id', turn?.sessionId === 'turn-1' && turn?.skillVersion === '5' && turn?.externalId === 'bcn:turn-1:turn:1', turn)
+
+  // The next turn gets the next id, and a message is never reused for a later turn.
+  hook('stop', { session_id: 'turn-1', last_assistant_message: 'Second reply' })
+  await waitFor(() => mock.received.filter((e) => e.type === 'agent.turn').length === 2)
+  const second = mock.received.filter((e) => e.type === 'agent.turn')[1]
+  check('the next turn gets the next id', second?.externalId === 'bcn:turn-1:turn:2', second)
+  check('…and does not repeat the earlier message', second?.turn?.prompt === '', second)
+
+  // A continuation the Stop hook itself caused is not a turn.
+  const before = mock.received.filter((e) => e.type === 'agent.turn').length
+  hook('stop', { session_id: 'turn-1', stop_hook_active: true, last_assistant_message: 'continuation' })
+  await sleep(1500)
+  check('a continuation turn sends nothing', mock.received.filter((e) => e.type === 'agent.turn').length === before)
+
+  // Older Claude Code: no last_assistant_message, so the transcript is read instead.
+  const transcript = path.join(repo, 'transcript.jsonl')
+  const lines = [
+    { type: 'user', message: { role: 'user', content: 'start a build.' } },
+    { type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: {} }] } },
+    { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }] } },
+    { type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Started Android build #11.' }] } },
+  ]
+  fs.writeFileSync(transcript, 'half a line from the cut}\n' + lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
+  hook('stop', { session_id: 'turn-2', transcript_path: transcript })
+  await waitFor(() => mock.received.some((e) => e.type === 'agent.turn' && e.sessionId === 'turn-2'))
+  const fromFile = mock.received.find((e) => e.type === 'agent.turn' && e.sessionId === 'turn-2')
+  check('without the reply in the payload, the transcript supplies both halves (tool results skipped)', fromFile?.turn?.prompt === 'start a build.' && fromFile?.turn?.reply === 'Started Android build #11.', fromFile)
+
+  // A very long paste is trimmed before it is queued.
+  hook('prompt', { session_id: 'turn-3', prompt: 'x'.repeat(50_000) })
+  hook('stop', { session_id: 'turn-3', last_assistant_message: 'y'.repeat(50_000) })
+  await waitFor(() => mock.received.some((e) => e.type === 'agent.turn' && e.sessionId === 'turn-3'))
+  const long = mock.received.find((e) => e.type === 'agent.turn' && e.sessionId === 'turn-3')
+  check('a long message and reply are trimmed (4,000 / 8,000)', long?.turn?.prompt.length === 4000 && long?.turn?.reply.length === 8000, { p: long?.turn?.prompt.length, r: long?.turn?.reply.length })
+
+  // Nothing to report: no message, no reply, no transcript.
+  hook('stop', { session_id: 'turn-4' })
+  await sleep(1500)
+  check('a turn with no text sends nothing', !mock.received.some((e) => e.sessionId === 'turn-4' && e.type === 'agent.turn'))
+
+  // Reached through a linked folder, as .claude/skills -> .agents/skills installs are.
+  const linkRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'bcn-link-'))
+  const link = path.join(linkRoot, 'beacon-insights')
+  fs.symlinkSync(SKILL, link, process.platform === 'win32' ? 'junction' : 'dir')
+  run(process.execPath, [path.join(link, 'beacon-hook.mjs'), 'stop'], { home, input: JSON.stringify({ cwd: repo, session_id: 'turn-5', last_assistant_message: 'via the link' }) })
+  await waitFor(() => mock.received.some((e) => e.sessionId === 'turn-5'))
+  check('the hook still runs when reached through a linked folder', mock.received.some((e) => e.sessionId === 'turn-5' && e.turn?.reply === 'via the link'))
+  // Only the link goes, never what it points at: a recursive delete would
+  // follow a Windows junction into the real skill folder.
+  if (process.platform === 'win32') fs.rmdirSync(link)
+  else fs.unlinkSync(link)
+
+  // Setup registers the prompt hook alongside the others.
+  const settingsPath = path.join(repo, '.claude', 'settings.json')
+  spawnSync(process.execPath, [path.join(SKILL, 'merge-settings.mjs'), settingsPath, '.agents/skills/beacon-insights'], { encoding: 'utf8' })
+  const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'))
+  check('setup registers UserPromptSubmit -> beacon-hook prompt', settings.hooks?.UserPromptSubmit?.[0]?.hooks?.[0]?.command?.endsWith('beacon-hook.mjs" prompt'), settings.hooks?.UserPromptSubmit)
+}
+
+// ------------------------------------------- 20. OpenCode plugin and `turn` (V5)
+{
+  const pluginUrl = pathToFileURL(path.join(SKILL, 'opencode-plugin.js')).href
+  const plugin = await import(pluginUrl)
+  // OpenCode runs every exported function as a plugin; a second one broke whole sessions.
+  check('the OpenCode plugin file exports exactly one thing', Object.keys(plugin).join(',') === 'OrcheaProgress', Object.keys(plugin))
+  const { lastTurn } = plugin.OrcheaProgress
+  const msg = (id, role, text, extra = {}) => ({ info: { id, role, ...extra }, parts: text === null ? [] : [{ type: 'text', text }] })
+  const t1 = lastTurn([
+    msg('u1', 'user', 'first question'),
+    msg('a1', 'assistant', 'first answer', { parentID: 'u1' }),
+    msg('u2', 'user', '"bro fix the upload"'),
+    msg('a2', 'assistant', null, { parentID: 'u2' }), // a tool-only step, no text
+    msg('a3', 'assistant', 'Fixed the upload.', { parentID: 'u2', modelID: 'big-pickle', providerID: 'opencode' }),
+  ])
+  check('lastTurn takes the last reply with text and the message it answers, quotes removed', t1?.prompt === 'bro fix the upload' && t1?.reply === 'Fixed the upload.' && t1?.id === 'a3' && t1?.model === 'opencode/big-pickle', t1)
+  const t2 = lastTurn([msg('u1', 'user', 'hi'), { info: { id: 'a1', role: 'assistant', parentID: 'u1' }, parts: [{ type: 'text', text: 'injected', synthetic: true }, { type: 'text', text: 'hello' }] }])
+  check('lastTurn skips text OpenCode injected itself', t2?.reply === 'hello', t2)
+  check('lastTurn copes with nothing to read', lastTurn([]) === null && lastTurn(undefined) === null)
+
+  // The plugin's whole path: idle -> messages -> background node -> turn queued.
+  const home = freshHome()
+  mock.mode = '201'
+  mock.received = []
+  const proj = fs.mkdtempSync(path.join(os.tmpdir(), 'bcn-oc-'))
+  fs.mkdirSync(path.join(proj, '.agents', 'skills'), { recursive: true })
+  fs.cpSync(SKILL, path.join(proj, '.agents', 'skills', 'beacon-insights'), { recursive: true })
+  const saved = { ...process.env }
+  Object.assign(process.env, envFor(home))
+  const fakeClient = {
+    session: { messages: async () => ({ data: [msg('u9', 'user', 'make notes.txt'), msg('a9', 'assistant', 'Created notes.txt.', { parentID: 'u9', modelID: 'm1', providerID: 'p' })] }) },
+  }
+  const hooks = await plugin.OrcheaProgress({ client: fakeClient, directory: proj, worktree: proj })
+  await hooks.event({ event: { type: 'session.updated', properties: { sessionID: 'oc-1', info: { version: '1.18.7' } } } })
+  await hooks.event({ event: { type: 'session.idle', properties: { sessionID: 'oc-1' } } })
+  await hooks.event({ event: { type: 'session.idle', properties: { sessionID: 'oc-1' } } }) // fired twice for one reply
+  Object.keys(process.env).forEach((k) => { if (!(k in saved)) delete process.env[k] })
+  Object.assign(process.env, saved)
+  await waitFor(() => mock.received.some((e) => e.sessionId === 'oc-1'))
+  await sleep(1500)
+  const ocTurns = mock.received.filter((e) => e.sessionId === 'oc-1' && e.type === 'agent.turn')
+  check('an OpenCode turn arrives once, tagged opencode with its version and model', ocTurns.length === 1 && ocTurns[0].harness === 'opencode' && ocTurns[0].harnessVersion === '1.18.7' && ocTurns[0].model === 'p/m1' && ocTurns[0].turn?.reply === 'Created notes.txt.', ocTurns)
+
+  const broken = await plugin.OrcheaProgress({ client: { session: { messages: async () => { throw new Error('server gone') } } }, directory: proj, worktree: proj })
+  let threw = false
+  try {
+    await broken.event({ event: { type: 'session.idle', properties: { sessionID: 'oc-2' } } })
+    await broken.event({ event: null })
+  } catch {
+    threw = true
+  }
+  check('a failure inside the plugin never reaches OpenCode', !threw)
+  const absent = await plugin.OrcheaProgress({ client: fakeClient, directory: os.tmpdir(), worktree: os.tmpdir() })
+  check('without the skill installed the plugin does nothing', typeof absent === 'object' && !absent.event)
+}
+
+// --------------------------------------- 21. "A newer version is available" (V5)
+{
+  const home = freshHome()
+  mock.mode = '201'
+  mock.received = []
+  const startCtx = (id) => {
+    const ss = run(process.execPath, [path.join(SKILL, 'session-start-hook.mjs')], {
+      home,
+      input: JSON.stringify({ session_id: id, cwd: SKILL, source: 'startup' }),
+    })
+    try {
+      return JSON.parse(ss.stdout).hookSpecificOutput.additionalContext
+    } catch {
+      return ''
+    }
+  }
+  // An older server names no version: nothing is said.
+  const first = startCtx('upd-1')
+  await waitFor(() => mock.received.some((e) => e.sessionId === 'upd-1'))
+  await sleep(500)
+  check('no update line while Orchea names no newer version', !/newer version/.test(first) && /Orchea insights \(V5\)/.test(first), first.slice(0, 200))
+
+  mock.latestSkillVersion = 6
+  startCtx('upd-2') // its delivery brings back "6"
+  await waitFor(() => mock.received.some((e) => e.sessionId === 'upd-2'))
+  await sleep(800)
+  const latestFile = path.join(home, '.beacon', 'latest-version')
+  check('the newest version Orchea names is remembered', fs.existsSync(latestFile) && fs.readFileSync(latestFile, 'utf8') === '6')
+  const told = startCtx('upd-3')
+  check('the next session start tells the AI once, naming both versions', /newer version of the Orchea add-on \(V6; this project has V5\)/.test(told), told.slice(0, 300))
+  const again = startCtx('upd-4')
+  check('not again the same day', !/newer version/.test(again))
+  fs.writeFileSync(path.join(home, '.beacon', 'update-told'), '2000-01-01')
+  check('again on a later day', /newer version/.test(startCtx('upd-5')))
+  mock.latestSkillVersion = 5
+  startCtx('upd-6')
+  await waitFor(() => mock.received.some((e) => e.sessionId === 'upd-6'))
+  await sleep(800)
+  fs.writeFileSync(path.join(home, '.beacon', 'update-told'), '2000-01-01')
+  check('silent once the installed version is the newest', !/newer version/.test(startCtx('upd-7')))
+  delete mock.latestSkillVersion
 }
 
 server.close()

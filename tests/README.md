@@ -4,7 +4,7 @@
 node tests/beacon-insights.test.mjs
 ```
 
-Runs Beacon Insights end to end against a local mock Beacon, in throwaway
+Runs the skill end to end against a local mock Orchea server, in throwaway
 home folders. It never touches your real `~/.beacon` and never sends anything
 to the real dashboard. Takes about two minutes. Needs Node 18+.
 
@@ -12,7 +12,7 @@ to the real dashboard. Takes about two minutes. Needs Node 18+.
 
 | Platform | Status |
 |---|---|
-| Windows 11 (Git Bash + PowerShell) | All checks pass (V3, 2026-11-06), including the installed copy from a fresh clone |
+| Windows 11 (Git Bash + PowerShell) | All checks pass (V5, 2026-12-15), plus real Claude Code 2.1.347 and OpenCode 1.18.7 sessions |
 | macOS | **Not yet run** — see below |
 | Linux | **Not yet run** — see below |
 
@@ -44,5 +44,5 @@ The parts most likely to differ on macOS/Linux, and why:
 - **Bash location**: the suite runs `bash` from `PATH` (set `BASH_PATH` to
   override).
 
-Never print or commit a real Beacon API key while doing this. The suite uses
+Never print or commit a real Orchea API key while doing this. The suite uses
 a fake one (`bcn_test`) and a mock server on `127.0.0.1`.

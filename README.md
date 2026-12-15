@@ -1,80 +1,63 @@
-# Intellina Systems — Agent Skills
+# Intellina Systems: Agent Skills
 
-Reusable [Agent Skills](https://www.skills.sh/) maintained by Intellina Systems.
-
-## Skills
+[Agent Skills](https://www.skills.sh/) maintained by Intellina Systems.
 
 | Skill | What it does |
 |---|---|
-| [`beacon-insights`](skills/beacon-insights/) | Coding agents report their own progress to [Beacon](https://beacon-tool.vercel.app) as structured events, so the engineering dashboard reflects live status instead of going stale |
+| [`beacon-insights`](skills/beacon-insights/) | Reports the work AI coding agents do to [Orchea](https://www.orchea.ai), so the team dashboard shows what everyone is working on without anyone writing status updates |
 
-## Install
+The skill keeps its original name, `beacon-insights`, so existing installs keep
+working.
 
-```bash
-npx skills add https://github.com/Intellina-Systems/skills --skill beacon-insights
-```
+## Install or update
 
-That installs the whole skill folder — `SKILL.md`, the send-event helpers, the
-outbox, the session hooks, and the setup scripts — into `.agents/skills/beacon-insights/`,
-symlinked into every coding agent the installer detects (Claude Code, Codex,
-Cursor, Gemini CLI, GitHub Copilot, OpenCode, and others).
-
-Install for every repo on the machine instead of just the current one:
+Run in each project where you use an AI coding agent, then restart the agent:
 
 ```bash
-npx skills add https://github.com/Intellina-Systems/skills --skill beacon-insights -g
-```
-
-## Updating to V3
-
-Beacon Insights is at **V3**. Re-run the install command above in each repo to
-update, then (on Claude Code) run the bundled setup again. Every setup run is a
-fresh install: Beacon's hooks and project note are rewritten to the current
-version. Setup changes nothing outside the repo. If a very old version left a
-Beacon note in `~/.claude/CLAUDE.md` (or Codex/Gemini's equivalents), setup tells
-you; add `--remove-old-notes` to have it remove just that block:
-
-```bash
+npx skills add https://github.com/Intellina-Systems/skills --skill beacon-insights -y
 bash .agents/skills/beacon-insights/setup.sh
 ```
 
-New in V3:
+Windows PowerShell:
 
-- **Nothing is lost when the network fails.** Every update is saved to a local
-  outbox (`~/.beacon/outbox/`) and delivered by a background process, which
-  retries failed sends with growing delays for up to 7 days.
-- **Nothing waits on the network.** The helper and hooks return immediately.
-- **Updates actually send.** The session reminder now gives the helper's real
-  install path; V2 named a path that project installs never create, so
-  planning/completed updates were often silently lost.
-- **You hear about stuck updates once, at the end of a turn** — never mid-work.
-  Refused updates are kept in `~/.beacon/outbox/failed/` and logged in full in
-  `~/.beacon/errors.log`.
+```powershell
+npx skills add https://github.com/Intellina-Systems/skills --skill beacon-insights -y
+powershell -File .agents\skills\beacon-insights\setup.ps1
+```
 
-## After installing
+Setup only writes inside the project: the Claude Code hooks in
+`.claude/settings.json`, the OpenCode plugin in `.opencode/plugins/orchea.js`
+(when OpenCode is used), and one line in `AGENTS.md`. Running it again is how
+you update. When a newer version is out, Orchea shows a bar at the top of every
+page with the command, and your AI mentions it once a day.
 
-Save your Beacon API key once. The agent will ask on first use and give you the
-command; it never takes the key in the chat. After that it starts reporting.
-No terminal to restart.
-
-You'll need a key from **Beacon → Settings → API Keys** (starts with `orc_`; older `bcn_` keys still work).
-Save it yourself (the agent never handles it):
+The first time, save your API key (from **Orchea → Settings → API Keys**, starts
+with `orc_`). Run it yourself, so the key never goes into a chat:
 
 ```bash
 mkdir -p ~/.beacon && printf %s 'orc_YOUR_KEY' > ~/.beacon/key && chmod 600 ~/.beacon/key
 ```
 
-Self-hosting Beacon? Put your instance URL in `~/.beacon/url`.
+Don't want it on a machine? `mkdir -p ~/.beacon && touch ~/.beacon/disabled`.
 
-Don't want it? Tell the agent no once, or run
-`mkdir -p ~/.beacon && touch ~/.beacon/disabled` — it will never ask again.
+## What gets reported (V5)
 
-## Notes
+| Agent | Reporting |
+|---|---|
+| Claude Code | Automatic: every turn, session start and end, heartbeats, test results |
+| OpenCode 1.x | Automatic: every turn and session start, through a project plugin |
+| Others (Codex, Cursor, Copilot, Gemini…) | The agent sends a line when it plans and when it finishes, following `SKILL.md` |
 
-- This repo must stay **public**. The skill degrades gracefully if it isn't, but
-  installs and fallback downloads will fail.
-- Events never carry secrets, credentials, or file contents — only a type, a
-  one-line summary, and the repo and work item it belongs to.
+For each turn the hook sends the person's message and the agent's final reply.
+Orchea writes the dashboard line from them and stores only that line: secrets
+are removed before anything is sent on, small talk is skipped, and the raw
+text is not kept. Updates wait in a local queue (`~/.beacon/outbox/`) and are
+retried for up to 7 days if the network fails, so nothing slows the agent down
+and nothing is lost offline.
+
+Not yet supported: OpenCode 2 (its new plugin format), Codex and OpenClaw.
+Once they are, Codex will need `/hooks` run once to approve the hooks, and
+OpenClaw the plugin enabled once.
 
 ## Tests
 
@@ -82,12 +65,8 @@ Don't want it? Tell the agent no once, or run
 node tests/beacon-insights.test.mjs
 ```
 
-Runs the skill end to end against a local mock Beacon, in throwaway home
-folders, so it never touches your real `~/.beacon` or the real dashboard:
-delivery, retries after outages and timeouts, a rejected key, a bad event in a
-batch, two senders at once (no duplicates), the Claude Code hooks, and both
-helpers with and without Node.
+Runs the skill end to end against a local mock server in throwaway folders; it
+never touches your real `~/.beacon` or the real dashboard. See
+[`tests/README.md`](tests/README.md) for which platforms have been checked.
 
-Verified on Windows so far. macOS and Linux still need one run each — see
-[`tests/README.md`](tests/README.md), which also tells a teammate's coding
-agent what to do if something fails there.
+This repo must stay **public**: installs download from it.

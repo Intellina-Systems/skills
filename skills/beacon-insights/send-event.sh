@@ -33,12 +33,13 @@
 
 set -uo pipefail # deliberately NOT -e: never fail the caller
 
-[ -f "$HOME/.beacon/disabled" ] && exit 0
+BEACON_DIR="${BEACON_HOME:-$HOME/.beacon}"
+[ -f "$BEACON_DIR/disabled" ] && exit 0
 
-BEACON_API_KEY="${BEACON_API_KEY:-$(cat "$HOME/.beacon/key" 2>/dev/null || true)}"
+BEACON_API_KEY="${BEACON_API_KEY:-$(cat "$BEACON_DIR/key" 2>/dev/null || true)}"
 [ -z "${BEACON_API_KEY:-}" ] && exit 0
 
-BEACON_URL="${BEACON_URL:-$(cat "$HOME/.beacon/url" 2>/dev/null || true)}"
+BEACON_URL="${BEACON_URL:-$(cat "$BEACON_DIR/url" 2>/dev/null || true)}"
 BEACON_URL="${BEACON_URL:-https://www.orchea.ai}"
 BEACON_URL="${BEACON_URL%/}" # tolerate a trailing slash
 # heybeacon.co is a retired Orchea address: anything sent there is lost.
@@ -177,7 +178,7 @@ else
     echo "send-event: no event type given, nothing sent (try: send-event.sh agent.heartbeat \"summary\")" >&2
     exit 0
   }
-  BODY="{\"type\":\"$(json_escape "$TYPE")\",\"skillVersion\":\"4\""
+  BODY="{\"type\":\"$(json_escape "$TYPE")\",\"skillVersion\":\"5\""
   [ -n "$TASK" ] && BODY="$BODY,\"task\":\"$(json_escape "$TASK")\""
   [ -n "$PLAN_TASK" ] && BODY="$BODY,\"planTaskId\":\"$(json_escape "$PLAN_TASK")\""
   [ -n "$ENGINEER" ] && BODY="$BODY,\"engineer\":\"$(json_escape "$ENGINEER")\""
@@ -219,7 +220,7 @@ fi
 # file ourselves, in the same format the Node sender reads, and make one
 # attempt in the background. If that attempt fails the file stays queued, and
 # the next Node sender — any hook in any project on this machine — retries it.
-OUTBOX="$HOME/.beacon/outbox"
+OUTBOX="$BEACON_DIR/outbox"
 mkdir -p "$OUTBOX" 2>/dev/null
 ENTRY_ID="$(now_ms)-$(new_id | cut -c1-8)"
 ENTRY="$OUTBOX/$ENTRY_ID.json"
@@ -237,7 +238,7 @@ printf '{"v":1,"id":"%s","queuedAt":%s,"attempts":0,"nextAttemptAt":0,"lastError
     *)
       printf '%s HTTP %s sending %s — saved in outbox/%s.json for retry: %s\n' \
         "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${STATUS:-000}" "$TYPE" "$ENTRY_ID" "$BODY" \
-        >> "$HOME/.beacon/errors.log" 2>/dev/null
+        >> "$BEACON_DIR/errors.log" 2>/dev/null
       ;;
   esac
 ) >/dev/null 2>&1 &
