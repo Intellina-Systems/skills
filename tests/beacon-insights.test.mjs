@@ -1,4 +1,4 @@
-// End-to-end tests for Beacon Insights V3, against a local mock Beacon.
+// End-to-end tests for Beacon Insights V4, against a local mock Beacon.
 // Every test gets a throwaway HOME, so the real ~/.beacon is never touched,
 // and nothing reaches the real Beacon.
 //
@@ -42,6 +42,11 @@ const server = http.createServer((req, res) => {
     if (auth !== 'Bearer bcn_test') return res.writeHead(500).end('test harness: wrong key forwarded')
     if (mock.mode === '503') return res.writeHead(503).end('busy')
     if (mock.mode === '401') return res.writeHead(401).end('bad key')
+    if (mock.mode === '404') return res.writeHead(404).end('The deployment could not be found on Vercel.')
+    // Like the real server: a time it cannot read refuses the whole request.
+    if (events.some((e) => e.occurredAt && Number.isNaN(new Date(e.occurredAt).getTime()))) {
+      return res.writeHead(400).end('{"error":"Invalid event payload"}')
+    }
     if (events.some((e) => e.type === mock.badType)) return res.writeHead(400).end('{"error":"Invalid event payload"}')
     mock.received.push(...events)
     res.writeHead(201, { 'content-type': 'application/json' }).end(JSON.stringify({ inserted: events.length }))
@@ -281,7 +286,7 @@ async function flushNow(home, extraEnv) {
   check('session-start no longer warns at the start of work', !/failed locally/.test(ctx))
   await waitFor(() => mock.received.some((e) => e.type === 'agent.session_started'))
   const started = mock.received.find((e) => e.type === 'agent.session_started')
-  check('session_started delivered in the background, skillVersion 3', started?.skillVersion === '3', started)
+  check('session_started delivered in the background, skillVersion 4', started?.skillVersion === '4', started)
 
   for (let i = 0; i < 18; i++) {
     run(process.execPath, [path.join(SKILL, 'beacon-hook.mjs'), 'tool'], {
@@ -334,7 +339,7 @@ const bash = process.env.BASH_PATH || (process.platform === 'win32' ? 'C:\\Progr
   check('send-event.sh (Node available) prints nothing and returns quickly', r.stdout.trim() === '' && r.stderr.trim() === '' && r.ms < 3000, { ms: r.ms, out: r.stdout, err: r.stderr })
   await waitFor(() => mock.received.some((e) => e.summary === 'Plan via bash'))
   const ev = mock.received.find((e) => e.summary === 'Plan via bash')
-  check('…delivered in the background with skillVersion 3 and model instrumentation', ev?.skillVersion === '3' && ev?.instrumentation === 'model', ev)
+  check('…delivered in the background with skillVersion 4 and model instrumentation', ev?.skillVersion === '4' && ev?.instrumentation === 'model', ev)
 
   // json_escape must work on BSD/macOS sed too, not only GNU: a summary with a
   // newline, quote, backslash and tab still arrives as valid JSON, unchanged.
@@ -379,7 +384,20 @@ if (process.platform === 'win32') {
   check('send-event.ps1 prints nothing', r.stdout.trim() === '' && r.stderr.trim() === '', { out: r.stdout, err: r.stderr })
   await waitFor(() => mock.received.some((e) => e.summary === 'Plan via ps'))
   const ev = mock.received.find((e) => e.summary === 'Plan via ps')
-  check('…delivered with skillVersion 3, externalId and occurredAt', ev?.skillVersion === '3' && !!ev?.externalId && !!ev?.occurredAt, ev)
+  check('…delivered with skillVersion 4, externalId and occurredAt', ev?.skillVersion === '4' && !!ev?.externalId && !!ev?.occurredAt, ev)
+  check('…with the time written HH:mm:ss, whatever the region', /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(ev?.occurredAt ?? ''), ev?.occurredAt)
+
+  // Force regions that write times or years differently: India (04.22.24), Thailand (Buddhist year).
+  for (const culture of ['en-IN', 'th-TH', 'fi-FI']) {
+    mock.received = []
+    const summary = `Plan via ps ${culture}`
+    const cmd = `[Threading.Thread]::CurrentThread.CurrentCulture='${culture}'; & '${path.join(SKILL, 'send-event.ps1')}' -Type agent.planning -Summary '${summary}'`
+    run('powershell', ['-NoProfile', '-Command', cmd], { home })
+    await waitFor(() => mock.received.some((e) => e.summary === summary))
+    const got = mock.received.find((e) => e.summary === summary)
+    const year = Number((got?.occurredAt ?? '').slice(0, 4))
+    check(`…region ${culture}: delivered with a readable time and this year`, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(got?.occurredAt ?? '') && Math.abs(year - new Date().getUTCFullYear()) <= 1, got?.occurredAt)
+  }
 }
 
 // Async, for anything that talks to the mock while it runs: spawnSync would
@@ -568,6 +586,66 @@ if (process.platform === 'win32') {
     { home, extraEnv: { BEACON_URL: '' } },
   )
   check('with no BEACON_URL or ~/.beacon/url, events go to https://www.orchea.ai', r.stdout.trim() === 'https://www.orchea.ai', r.stdout + r.stderr)
+}
+
+// ------------------------------------ 18. retired address, refused updates
+{
+  const home = freshHome()
+  const probe = (expr, extraEnv) =>
+    run(process.execPath, ['--input-type=module', '-e', `import * as m from './beacon-client.mjs'; console.log(${expr})`], { home, extraEnv }).stdout.trim()
+  check('BEACON_URL=https://www.heybeacon.co sends to Orchea instead', probe('m.resolveUrl()', { BEACON_URL: 'https://www.heybeacon.co' }) === 'https://www.orchea.ai')
+  fs.mkdirSync(path.join(home, '.beacon'), { recursive: true })
+  fs.writeFileSync(path.join(home, '.beacon', 'url'), 'https://heybeacon.co/\n')
+  check('~/.beacon/url with heybeacon.co sends to Orchea instead', probe('m.resolveUrl()', { BEACON_URL: '' }) === 'https://www.orchea.ai')
+  check('a look-alike host is left alone', probe("m.normalizeUrl('https://heybeacon.co.example.com')") === 'https://heybeacon.co.example.com')
+  check('a self-hosted address is left alone', probe("m.normalizeUrl('https://beacon.internal/')") === 'https://beacon.internal')
+  check('a dotted regional time is rewritten with colons', probe("m.normalizeTimestamp('2026-12-15T04.22.24Z')") === '2026-12-15T04:22:24Z')
+}
+{
+  // A 404 (wrong address) keeps the update queued instead of setting it aside.
+  const home = freshHome()
+  mock.mode = '404'
+  mock.received = []
+  // Written straight into the queue: enqueue would start its own background
+  // sender, and that race decides which process meets the 404.
+  fs.mkdirSync(outboxOf(home), { recursive: true })
+  fs.writeFileSync(
+    path.join(outboxOf(home), '1-dead.json'),
+    JSON.stringify({ v: 1, id: '1-dead', queuedAt: Date.now(), attempts: 0, nextAttemptAt: 0, lastError: null, event: { type: 'agent.planning', summary: 'Sent to a dead address', externalId: 'x0', occurredAt: new Date().toISOString() } }),
+  )
+  await flushNow(home)
+  let entry = {}
+  try {
+    entry = JSON.parse(fs.readFileSync(path.join(outboxOf(home), queued(home)[0]), 'utf8'))
+  } catch {}
+  check('HTTP 404: the update stays queued, not set aside', queued(home).length === 1 && failed(home).length === 0 && /HTTP 404/.test(entry.lastError ?? ''), { queued: queued(home), failed: failed(home), lastError: entry.lastError })
+  mock.mode = '201'
+  makeAllDue(home)
+  await flushNow(home)
+  check('…and is delivered once the address answers', mock.received.some((e) => e.summary === 'Sent to a dead address'))
+
+  // Updates an older version set aside for our own mistakes get one more try.
+  mock.received = []
+  const failedDir = path.join(outboxOf(home), 'failed')
+  fs.mkdirSync(failedDir, { recursive: true })
+  const old = (id, lastError, event) =>
+    fs.writeFileSync(path.join(failedDir, `${id}.json`), JSON.stringify({ v: 1, id, queuedAt: Date.now() - 9 * 864e5, attempts: 3, nextAttemptAt: 0, lastError, failedAt: Date.now() - 864e5, event }))
+  old('1-dead', 'Beacon refused the event (HTTP 404: The deployment could not be found on Vercel.)', { type: 'agent.completed', summary: 'Lost to the old address', externalId: 'x1', occurredAt: '2026-12-14T10:00:00Z' })
+  old('2-dots', 'Beacon refused the event (HTTP 400: {"error":"Invalid event payload"})', { type: 'agent.planning', summary: 'Lost to a dotted time', externalId: 'x2', occurredAt: '2026-12-14T10.00.00Z' })
+  old('3-real', 'Beacon refused the event (HTTP 400: {"error":"Invalid event payload"})', { type: 'agent.bad', summary: 'Really malformed', externalId: 'x3', occurredAt: '2026-12-14T10:00:00Z' })
+  await flushNow(home)
+  const dots = mock.received.find((e) => e.summary === 'Lost to a dotted time')
+  check('an update refused for the old address is re-sent', mock.received.some((e) => e.summary === 'Lost to the old address'))
+  check('an update refused for a dotted time is re-sent with a readable time', dots?.occurredAt === '2026-12-14T10:00:00Z', dots)
+  check('a genuinely malformed update stays set aside', failed(home).includes('3-real.json') && !mock.received.some((e) => e.summary === 'Really malformed'), failed(home))
+  // A recovered update that fails again is not recovered a second time.
+  mock.mode = '404'
+  old('4-again', 'Beacon refused the event (HTTP 404)', { type: 'agent.planning', summary: 'Twice', externalId: 'x4', occurredAt: '2026-12-14T10:00:00Z' })
+  const again = JSON.parse(fs.readFileSync(path.join(failedDir, '4-again.json'), 'utf8'))
+  fs.writeFileSync(path.join(failedDir, '4-again.json'), JSON.stringify({ ...again, recovered: true }))
+  await flushNow(home)
+  check('…but only once', failed(home).includes('4-again.json'), failed(home))
+  mock.mode = '201'
 }
 
 server.close()

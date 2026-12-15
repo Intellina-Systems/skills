@@ -84,6 +84,15 @@ if (-not $baseUrl) {
 }
 if (-not $baseUrl) { $baseUrl = 'https://www.orchea.ai' }
 $baseUrl = $baseUrl.TrimEnd('/')
+# heybeacon.co is a retired Orchea address: anything sent there is lost.
+if ($baseUrl -match '^https?://([a-z0-9-]+\.)*heybeacon\.co(/|$)') { $baseUrl = 'https://www.orchea.ai' }
+
+# Times are always written the same way, whatever the computer's region:
+# some regions (India among them) would otherwise write 04.22.24, which
+# Orchea cannot read.
+function Get-UtcStamp {
+  [DateTime]::UtcNow.ToString("yyyy'-'MM'-'dd'T'HH':'mm':'ss'Z'", [Globalization.CultureInfo]::InvariantCulture)
+}
 
 if (-not $Repo) {
   $url = (git remote get-url origin 2>$null)
@@ -187,7 +196,7 @@ else {
   # A stable id and the real time, so a retry is de-duplicated by the server
   # and still lands at the moment this happened.
   $obj.externalId = 'bcn:q:' + [guid]::NewGuid().ToString()
-  $obj.occurredAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+  $obj.occurredAt = Get-UtcStamp
   $body = $obj | ConvertTo-Json -Compress
 }
 
@@ -224,7 +233,7 @@ try {
 catch {
   $status = $null
   if ($_.Exception.Response) { $status = [int]$_.Exception.Response.StatusCode }
-  $line = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') + " HTTP $status sending $Type - saved in outbox/$entryId.json for retry: $body"
+  $line = (Get-UtcStamp) + " HTTP $status sending $Type - saved in outbox/$entryId.json for retry: $body"
   Add-Content -Path (Join-Path $beaconDir 'errors.log') -Value $line
   if ($status -eq 401 -or $status -eq 403) {
     [Console]::Error.WriteLine("send-event: Orchea rejected the API key (HTTP $status) - it may have been revoked. The update is saved and will be retried.")
