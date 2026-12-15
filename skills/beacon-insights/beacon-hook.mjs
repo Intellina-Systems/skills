@@ -193,9 +193,9 @@ async function handleStop(ctx) {
     state.describeAsked = true
     output.decision = 'block'
     output.reason =
-      'Beacon: your teammates cannot see what this session is working on yet. Send one agent.completed (if the task is ' +
+      'Orchea: your teammates cannot see what this session is working on yet. Send one agent.completed (if the task is ' +
       'done) or agent.planning (if it is still going) with a one-sentence plain-language description of the work, as ' +
-      'described in the Beacon instructions from the start of this session, then stop. Do not do any other work.'
+      'described in the Orchea instructions from the start of this session, then stop. Do not do any other work.'
   }
   writeSessionState(sessionId, state)
   if (Object.keys(output).length > 0) process.stdout.write(JSON.stringify(output))
@@ -206,8 +206,8 @@ function deliveryWarning({ stuck, lastError, failedRecently, keyRejected }) {
   const updates = (n) => `${n} progress update${n === 1 ? '' : 's'}`
   if (keyRejected) {
     return (
-      'Beacon: your API key was rejected, so progress updates are not reaching your dashboard. ' +
-      'They are saved and will be sent once the key works again: create a new key in Beacon > Settings > API keys and save it to ~/.beacon/key.'
+      'Orchea: your API key was rejected, so progress updates are not reaching your dashboard. ' +
+      'They are saved and will be sent once the key works again: create a new key in Orchea > Settings > API keys and save it to ~/.beacon/key.'
     )
   }
   const parts = []
@@ -219,10 +219,10 @@ function deliveryWarning({ stuck, lastError, failedRecently, keyRejected }) {
   }
   if (failedRecently > 0) {
     parts.push(
-      `${updates(failedRecently)} were refused by Beacon and set aside in ~/.beacon/outbox/failed (details in ~/.beacon/errors.log).`,
+      `${updates(failedRecently)} were refused by Orchea and set aside in ~/.beacon/outbox/failed (details in ~/.beacon/errors.log).`,
     )
   }
-  return parts.length > 0 ? `Beacon: ${parts.join(' ')}` : null
+  return parts.length > 0 ? `Orchea: ${parts.join(' ')}` : null
 }
 
 async function handleSessionEnd(ctx) {
